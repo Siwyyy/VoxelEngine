@@ -75,7 +75,7 @@ namespace voxl
 
         std::vector<Chunk*> m_activeChunks;
 
-        int m_renderDistance    = 8;
+        int m_renderDistance    = 16;
         float m_memoryLimitGB   = 8.0f;
         float m_updateTimer     = 0.0f;
         std::string m_worldPath = "saves/world1/";

@@ -237,16 +237,17 @@ namespace voxl
             if (pathStr.length() > 6) { activeWorldName = pathStr.substr(6, pathStr.length() - 7); }
             ImGui::Text("World: %s (%.2f MB)", activeWorldName.c_str(),
                         static_cast<float>(m_currentWorldSize) / (1024.0f * 1024.0f));
+            ImGui::Text("Coordinates: %.2f, %.2f, %.2f", m_camera->getPosition().x, m_camera->getPosition().y, m_camera->getPosition().z);
             ImGui::Separator();
 
             ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 
             int currentRd = m_world->getRenderDistance();
             if (ImGui::SliderInt("Render Distance", &currentRd, 2, 32)) { m_world->setRenderDistance(currentRd); }
-            
+
             float memLimit = m_world->getMemoryLimitGB();
             if (ImGui::SliderFloat("RAM Limit (GB)", &memLimit, 1.0f, 64.0f)) { m_world->setMemoryLimitGB(memLimit); }
-            
+
             ImGui::Text("RAM Usage: %.2f GB / %.1f GB", m_world->getEstimatedMemoryUsageGB(), m_world->getMemoryLimitGB());
 
             const auto& activeChunks = m_world->getActiveChunks();

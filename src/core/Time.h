@@ -7,8 +7,8 @@ namespace voxl
     {
     public:
         /**
-     * Inicjalizuje punkty czasowe startu oraz ostatniej klatki
-     */
+        * Inicjalizuje punkty czasowe startu oraz ostatniej klatki
+        */
         static void init()
         {
             s_startTime = std::chrono::high_resolution_clock::now();
@@ -17,8 +17,8 @@ namespace voxl
 
 
         /**
-     * Aktualizuje deltaTime oraz całkowity czas działania silnika
-     */
+        * Aktualizuje deltaTime oraz całkowity czas działania silnika
+        */
         static void tick()
         {
             const auto currentTime = std::chrono::high_resolution_clock::now();

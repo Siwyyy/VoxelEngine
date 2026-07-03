@@ -13,9 +13,9 @@ namespace voxl
         Button7 = 6,
         Button8 = 7,
         Last    = Button8,
-        Left    = Button2,
-        Right   = Button3,
-        Middle  = Button4
+        Left    = Button1,
+        Right   = Button2,
+        Middle  = Button3
     };
 
     enum class KeyCode : uint16_t

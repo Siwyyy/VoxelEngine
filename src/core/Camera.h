@@ -43,7 +43,7 @@ namespace voxl
         float m_yaw;
         float m_pitch;
 
-        float m_movementSpeed    = 1.4f; // 1.4 m/s (szybkość chodu)
+        float m_movementSpeed    = 4.0f;
         float m_mouseSensitivity = 0.1f;
 
         bool m_firstMouse = true;
