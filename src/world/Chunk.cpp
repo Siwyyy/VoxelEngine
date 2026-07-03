@@ -3,6 +3,7 @@
 #include <array>
 #include <fstream>
 #include <mdspan>
+#include <mutex>
 #include <ranges>
 #include <utility>
 
@@ -85,17 +86,6 @@ namespace voxl
 
     void Chunk::buildMesh()
     {
-        if (m_vertexAllocation.has_value())
-        {
-            m_megaVertexBuffer->free(*m_vertexAllocation);
-            m_vertexAllocation.reset();
-        }
-        if (m_indexAllocation.has_value())
-        {
-            m_megaIndexBuffer->free(*m_indexAllocation);
-            m_indexAllocation.reset();
-        }
-
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
 
@@ -270,26 +260,50 @@ namespace voxl
             }
         }
 
-        m_indexCount = static_cast<uint32_t>(indices.size());
+        m_newIndexCount = static_cast<uint32_t>(indices.size());
 
-        if (m_indexCount > 0)
+        if (m_newIndexCount > 0)
         {
-            auto vertexSize    = static_cast<uint32_t>(sizeof(Vertex) * vertices.size());
-            m_vertexAllocation = m_megaVertexBuffer->allocate(vertexSize)
-                                                    .and_then([&](const BlockAllocation& alloc) -> std::optional<BlockAllocation>
-                                                     {
-                                                         m_megaVertexBuffer->upload(alloc, std::span<const Vertex>{vertices});
-                                                         return alloc;
-                                                     });
+            auto vertexSize       = static_cast<uint32_t>(sizeof(Vertex) * vertices.size());
+            m_newVertexAllocation = m_megaVertexBuffer->allocate(vertexSize)
+                                                       .and_then([&](const BlockAllocation& alloc) -> std::optional<BlockAllocation>
+                                                        {
+                                                            m_megaVertexBuffer->upload(alloc, std::span<const Vertex>{vertices});
+                                                            return alloc;
+                                                        });
 
-            auto indexSize    = static_cast<uint32_t>(sizeof(indices[0]) * indices.size());
-            m_indexAllocation = m_megaIndexBuffer->allocate(indexSize)
-                                                  .and_then([&](const BlockAllocation& alloc) -> std::optional<BlockAllocation>
-                                                   {
-                                                       m_megaIndexBuffer->upload(alloc, std::span<const uint32_t>{indices});
-                                                       return alloc;
-                                                   });
+            auto indexSize       = static_cast<uint32_t>(sizeof(indices[0]) * indices.size());
+            m_newIndexAllocation = m_megaIndexBuffer->allocate(indexSize)
+                                                     .and_then([&](const BlockAllocation& alloc) -> std::optional<BlockAllocation>
+                                                      {
+                                                          m_megaIndexBuffer->upload(alloc, std::span<const uint32_t>{indices});
+                                                          return alloc;
+                                                      });
         }
+        else
+        {
+            m_newVertexAllocation = std::nullopt;
+            m_newIndexAllocation  = std::nullopt;
+        }
+
+        m_meshReady = true;
+    }
+
+    void Chunk::applyNewMesh()
+    {
+        if (m_vertexAllocation.has_value())
+        {
+            m_megaVertexBuffer->free(m_vertexAllocation.value());
+        }
+
+        if (m_indexAllocation.has_value()) m_megaIndexBuffer->free(*m_indexAllocation);
+
+        m_vertexAllocation = m_newVertexAllocation;
+        m_indexAllocation  = m_newIndexAllocation;
+        m_indexCount       = m_newIndexCount;
+
+        m_meshReady = false;
+        setMeshing(false);
     }
 
     bool Chunk::setBlock(int x, int y, int z, Block block)
@@ -299,9 +313,10 @@ namespace voxl
             const std::mdspan<Block, std::extents<size_t, CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE>> span(m_blocks.data());
             if (span[x, y, z].type != block.type)
             {
-                span[x, y, z] = block;
-                m_isDirty     = true;
-                m_isSaveDirty = true;
+                span[x, y, z]      = block;
+                m_isDirty          = true;
+                m_isSaveDirty      = true;
+                m_highPriorityMesh = true;
                 return true;
             }
         }

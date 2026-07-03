@@ -26,7 +26,8 @@ namespace voxl
                             std::unique_lock lock(m_mutex);
                             m_cv.wait(lock, [this] { return m_stop || !m_tasks.empty(); });
                             if (m_stop && m_tasks.empty()) { return; }
-                            task = std::move(m_tasks.front());
+                            // std::priority_queue top() is const, so we cast away constness to move the move-only function
+                            task = std::move(const_cast<TaskWrapper&>(m_tasks.top()).func);
                             m_tasks.pop();
                         }
                         task();
@@ -47,7 +48,7 @@ namespace voxl
         }
 
         template<class F, class... Args>
-        auto enqueue(F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
+        auto enqueueWithPriority(int priority, F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
         {
             using return_type = std::invoke_result_t<F, Args...>;
             std::packaged_task<return_type()> task(
@@ -61,24 +62,43 @@ namespace voxl
             {
                 std::unique_lock lock(m_mutex);
                 if (m_stop) { throw std::runtime_error("enqueue on stopped ThreadPool"); }
-                m_tasks.emplace([t = std::move(task)]() mutable { t(); });
+                uint64_t ticket = m_ticketCounter++;
+                m_tasks.push(TaskWrapper{priority, ticket, [t = std::move(task)]() mutable { t(); }});
             }
             m_cv.notify_one();
             return res;
         }
 
+        template<class F, class... Args>
+        auto enqueue(F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
+        {
+            return enqueueWithPriority(0, std::forward<F>(f), std::forward<Args>(args)...);
+        }
+
         void clearTasks()
         {
             std::unique_lock lock(m_mutex);
-            std::queue<std::move_only_function<void()>> empty;
+            std::priority_queue<TaskWrapper> empty;
             std::swap(m_tasks, empty);
         }
 
     private:
+        struct TaskWrapper {
+            int priority;
+            uint64_t ticket;
+            std::move_only_function<void()> func;
+
+            bool operator<(const TaskWrapper& other) const {
+                if (priority != other.priority) return priority < other.priority;
+                return ticket > other.ticket; // Mniejszy bilet (starsze zadanie) ma wyższy priorytet!
+            }
+        };
+
         std::vector<std::thread> m_threads;
-        std::queue<std::move_only_function<void()>> m_tasks;
+        std::priority_queue<TaskWrapper> m_tasks;
         std::mutex m_mutex;
         std::condition_variable m_cv;
         bool m_stop = false;
+        uint64_t m_ticketCounter = 0;
     };
 } // namespace voxl

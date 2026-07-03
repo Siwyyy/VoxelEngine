@@ -15,8 +15,9 @@ namespace voxl
     {
         std::filesystem::create_directories(m_worldPath);
         const unsigned int hardwareThreads = std::thread::hardware_concurrency();
-        int workerThreads                  = std::max(2, static_cast<int>(hardwareThreads) - 2);
-        m_threadPool                       = std::make_unique<ThreadPool>(workerThreads);
+        const int workerThreads            = std::max(2, static_cast<int>(hardwareThreads) - 2);
+        m_generationThreadPool             = std::make_unique<ThreadPool>(workerThreads - 2);
+        m_meshingThreadPool                = std::make_unique<ThreadPool>(2);
 
         std::println("Initializing World Manager (render distance: {})...", m_renderDistance);
     }
@@ -52,13 +53,23 @@ namespace voxl
             shouldCheckChunks = true;
         }
 
-        for (const auto& val: m_chunkMap | std::views::values)
+        for (const auto& chunk: m_chunkMap | std::views::values)
         {
-            if (val->isDirty())
+            if (chunk->isMeshReady())
             {
-                vkDeviceWaitIdle(m_vulkanContext->getDevice());
-                val->buildMesh();
-                val->setDirty(false);
+                chunk->applyNewMesh();
+            }
+
+            if (chunk->isDirty() && !chunk->isMeshing())
+            {
+                chunk->setDirty(false);
+                chunk->setMeshing(true);
+                int priority = chunk->isHighPriorityMesh() ? 100 : 0;
+                chunk->setHighPriorityMesh(false);
+                m_meshingThreadPool->enqueueWithPriority(priority, [chunk]()
+                {
+                    chunk->buildMesh();
+                });
             }
         }
 
@@ -136,7 +147,7 @@ namespace voxl
                 std::string filepath = m_worldPath + "chunk_" + std::to_string(coord.x) + "_" +
                         std::to_string(coord.y) + "_" + std::to_string(coord.z) + ".bin";
 
-                m_chunkFutures[coord] = m_threadPool->enqueue([this, pos, vb = m_vulkanContext->getMegaVertexBuffer(), ib = m_vulkanContext->
+                m_chunkFutures[coord] = m_generationThreadPool->enqueue([this, pos, vb = m_vulkanContext->getMegaVertexBuffer(), ib = m_vulkanContext->
                         getMegaIndexBuffer(), filepath, coord]()
                     {
                         auto checkDistance = [this, &coord]()
@@ -154,17 +165,16 @@ namespace voxl
                             return !(inCylX && inCylZ);
                         };
 
-                        if (checkDistance()) return std::unique_ptr<Chunk>(nullptr);
+                        if (checkDistance()) return std::shared_ptr<Chunk>(nullptr);
 
-                        auto chunk = std::make_unique<Chunk>(pos, vb, ib);
+                        auto chunk = std::make_shared<Chunk>(pos, vb, ib);
                         if (!chunk->load(filepath))
                         {
                             chunk->generateTerrain();
                         }
 
-                        if (checkDistance()) return std::unique_ptr<Chunk>(nullptr);
+                        if (checkDistance()) return std::shared_ptr<Chunk>(nullptr);
 
-                        chunk->buildMesh();
                         return chunk;
                     });
             }
@@ -185,7 +195,7 @@ namespace voxl
                     it         = m_chunkMap.erase(it);
 
 
-                    m_threadPool->enqueue([this, chunk = std::move(chunk), filepath, currentFrame = m_frameCount]() mutable
+                    m_generationThreadPool->enqueue([this, chunk = std::move(chunk), filepath, currentFrame = m_frameCount]() mutable
                     {
                         chunk->save(filepath);
 
@@ -207,7 +217,8 @@ namespace voxl
                 if (auto chunk = it->second.get())
                 {
                     m_chunkMap[it->first] = std::move(chunk);
-                    m_chunkMap[it->first]->setDirty(false);
+                    linkNeighbors(it->first);
+                    m_chunkMap[it->first]->setDirty(true); // Wymusza zbudowanie mesha w tle
                 }
                 it = m_chunkFutures.erase(it);
             }
@@ -338,8 +349,10 @@ namespace voxl
 
     void World::changeWorld(const std::string& newPath)
     {
-        m_threadPool->clearTasks();
-        m_threadPool.reset();
+        m_generationThreadPool->clearTasks();
+        m_generationThreadPool.reset();
+        m_meshingThreadPool->clearTasks();
+        m_meshingThreadPool.reset();
 
         vkDeviceWaitIdle(m_vulkanContext->getDevice());
 
@@ -351,7 +364,12 @@ namespace voxl
         m_worldPath = newPath;
         std::filesystem::create_directories(m_worldPath);
 
-        m_threadPool = std::make_unique<ThreadPool>(4);
+        const unsigned int hardwareThreads = std::thread::hardware_concurrency();
+        const int workerThreads            = std::max(2, static_cast<int>(hardwareThreads) - 2);
+        m_generationThreadPool             = std::make_unique<ThreadPool>(workerThreads - 2);
+        m_meshingThreadPool                = std::make_unique<ThreadPool>(2);
+        m_generationThreadPool             = std::make_unique<ThreadPool>(4);
+        m_meshingThreadPool                = std::make_unique<ThreadPool>(2);
     }
 
     void World::setBlockAt(int x, int y, int z, const Block block)
@@ -374,32 +392,32 @@ namespace voxl
                 if (lx == 0)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX - 1, .y = chunkY, .z = chunkZ});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
                 else if (lx == Chunk::CHUNK_SIZE - 1)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX + 1, .y = chunkY, .z = chunkZ});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
                 if (ly == 0)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX, .y = chunkY - 1, .z = chunkZ});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
                 else if (ly == Chunk::CHUNK_SIZE - 1)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX, .y = chunkY + 1, .z = chunkZ});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
                 if (lz == 0)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX, .y = chunkY, .z = chunkZ - 1});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
                 else if (lz == Chunk::CHUNK_SIZE - 1)
                 {
                     const auto nIt = m_chunkMap.find({.x = chunkX, .y = chunkY, .z = chunkZ + 1});
-                    if (nIt != m_chunkMap.end()) nIt->second->setDirty(true);
+                    if (nIt != m_chunkMap.end()) { nIt->second->setDirty(true); nIt->second->setHighPriorityMesh(true); }
                 }
             }
         }
@@ -436,5 +454,29 @@ namespace voxl
     {
         const size_t totalChunks = m_chunkMap.size() + m_chunkFutures.size() + m_chunksToDelete.size();
         return static_cast<float>(totalChunks * sizeof(Chunk)) / (1024.0f * 1024.0f * 1024.0f);
+    }
+
+    void World::linkNeighbors(const ChunkCoord& coord)
+    {
+        const auto chunk = m_chunkMap[coord];
+
+        auto linkSingle = [&](int dx, int dy, int dz, int thisSide, int neighborSide)
+        {
+            const ChunkCoord nCoord = {.x = coord.x + dx, .y = coord.y + dy, .z = coord.z + dz};
+            if (const auto nIt = m_chunkMap.find(nCoord); nIt != m_chunkMap.end())
+            {
+                const auto nChunk = nIt->second;
+                chunk->setNeighbor(thisSide, nChunk);
+                nChunk->setNeighbor(neighborSide, chunk);
+                nChunk->setDirty(true);
+            }
+        };
+
+        linkSingle(-1, 0, 0, 0, 1); // Left neighbor
+        linkSingle(1, 0, 0, 1, 0); // Right neighbor
+        linkSingle(0, -1, 0, 2, 3); // Bottom neighbor
+        linkSingle(0, 1, 0, 3, 2); // Top neighbor
+        linkSingle(0, 0, -1, 4, 5); // Back neighbor
+        linkSingle(0, 0, 1, 5, 4); // Front neighbor
     }
 } // namespace voxl
