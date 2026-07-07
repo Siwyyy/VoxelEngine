@@ -27,7 +27,7 @@ namespace voxl
         }
 
         m_mappedData = vmaAllocInfo.pMappedData;
-        m_freeBlocks.push_back({.offset = 0, .size = static_cast<uint32_t>(capacity)});
+        m_freeBlocks.push_back({.offset = 0u, .size = static_cast<uint32_t>(capacity)});
     }
 
     MegaBuffer::~MegaBuffer()

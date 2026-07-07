@@ -39,17 +39,17 @@ namespace voxl
         std::string m_pendingWorldLoad;
 
         float m_worldSizeUpdateTimer = 1.0f;
-        uintmax_t m_currentWorldSize = 0;
+        uintmax_t m_currentWorldSize = 0u;
         std::future<uintmax_t> m_worldSizeFuture;
         std::future<void> m_backgroundTask;
 
         std::vector<float> m_frameTimes;
         std::vector<float> m_gpuFrameTimes;
-        size_t m_frameTimeIndex  = 0;
+        size_t m_frameTimeIndex  = 0u;
         float m_graphUpdateTimer = 0.0f;
 
-        const uint32_t m_width  = 1600;
-        const uint32_t m_height = 900;
+        const uint32_t m_width  = 1600u;
+        const uint32_t m_height = 900u;
 
         void initVulkan();
         void mainLoop();

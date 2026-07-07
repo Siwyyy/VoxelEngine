@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -35,11 +36,11 @@ namespace voxl
         void changeWorld(const std::string& newPath);
         [[nodiscard]] const std::string& getWorldPath() const { return m_worldPath; }
 
-        void setRenderDistance(int distance) { m_renderDistance = distance; }
-        [[nodiscard]] int getRenderDistance() const { return m_renderDistance; }
+        void setRenderDistance(int32_t distance) { m_renderDistance = distance; }
+        [[nodiscard]] int32_t getRenderDistance() const { return m_renderDistance; }
 
-        void setBlockAt(int x, int y, int z, Block block);
-        [[nodiscard]] Block getBlockAt(int x, int y, int z) const;
+        void setBlockAt(int32_t x, int32_t y, int32_t z, Block block);
+        [[nodiscard]] Block getBlockAt(int32_t x, int32_t y, int32_t z) const;
 
         void saveAllChunks() const;
         [[nodiscard]] const std::vector<Chunk*>& getActiveChunks() const { return m_activeChunks; }
@@ -55,18 +56,18 @@ namespace voxl
         VulkanContext* m_vulkanContext;
 
         std::string m_worldPath = "saves/world1/";
-        int m_renderDistance    = 16;
+        int32_t m_renderDistance    = 16;
         float m_memoryLimitGB   = 8.0f;
         float m_updateTimer     = 0.0f;
 
-        std::atomic<int> m_playerChunkX{0};
-        std::atomic<int> m_playerChunkY{0};
-        std::atomic<int> m_playerChunkZ{0};
-        std::atomic<int> m_atomicRenderDistance{0};
+        std::atomic<int32_t> m_playerChunkX{0};
+        std::atomic<int32_t> m_playerChunkY{0};
+        std::atomic<int32_t> m_playerChunkZ{0};
+        std::atomic<int32_t> m_atomicRenderDistance{0};
 
         struct ChunkCoord
         {
-            int x, y, z;
+            int32_t x, y, z;
 
             bool operator==(const ChunkCoord& other) const { return x == other.x && y == other.y && z == other.z; }
         };
@@ -75,7 +76,7 @@ namespace voxl
         {
             std::size_t operator()(const ChunkCoord& k) const
             {
-                return std::hash<int>()(k.x) ^ (std::hash<int>()(k.y) << 1) ^ (std::hash<int>()(k.z) << 2);
+                return std::hash<int32_t>()(k.x) ^ (std::hash<int32_t>()(k.y) << 1) ^ (std::hash<int32_t>()(k.z) << 2);
             }
         };
 

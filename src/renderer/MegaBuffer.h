@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -12,8 +13,8 @@ namespace voxl
 {
     struct BlockAllocation
     {
-        uint32_t offset = 0;
-        uint32_t size   = 0;
+        uint32_t offset = 0u;
+        uint32_t size   = 0u;
     };
 
     class MegaBuffer

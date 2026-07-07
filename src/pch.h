@@ -2,6 +2,7 @@
 
 // C++ Standard Library
 #include <array>
+#include <cstdint>
 #include <cstdio>
 #include <format>
 #include <iostream>

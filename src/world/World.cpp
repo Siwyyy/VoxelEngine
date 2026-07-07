@@ -59,7 +59,7 @@ namespace voxl
             {
                 chunk->setDirty(false);
                 chunk->setMeshing(true);
-                int priority = chunk->isHighPriorityMesh() ? 0 : 50;
+                int32_t priority = chunk->isHighPriorityMesh() ? 0 : 50;
                 chunk->setHighPriorityMesh(false);
                 m_threadPool->enqueueWithPriority(priority, [chunk]()
                                                   { chunk->buildMesh(); });
@@ -69,9 +69,9 @@ namespace voxl
         const float voxelX      = cameraPos.x / 0.05f;
         const float voxelY      = cameraPos.y / 0.05f;
         const float voxelZ      = cameraPos.z / 0.05f;
-        const int currentChunkX = static_cast<int>(std::floor(voxelX / Chunk::CHUNK_SIZE));
-        const int currentChunkY = static_cast<int>(std::floor(voxelY / Chunk::CHUNK_SIZE));
-        const int currentChunkZ = static_cast<int>(std::floor(voxelZ / Chunk::CHUNK_SIZE));
+        const int32_t currentChunkX = static_cast<int32_t>(std::floor(voxelX / Chunk::CHUNK_SIZE));
+        const int32_t currentChunkY = static_cast<int32_t>(std::floor(voxelY / Chunk::CHUNK_SIZE));
+        const int32_t currentChunkZ = static_cast<int32_t>(std::floor(voxelZ / Chunk::CHUNK_SIZE));
 
         m_playerChunkX.store(currentChunkX);
         m_playerChunkY.store(currentChunkY);
@@ -109,7 +109,7 @@ namespace voxl
                                                         std::views::iota(-m_renderDistance, m_renderDistance + 1));
             for (const auto [x, y, z] : coords)
             {
-                const int r2 = (m_renderDistance + 2) * (m_renderDistance + 2);
+                const int32_t r2 = (m_renderDistance + 2) * (m_renderDistance + 2);
                 if (y * y + z * z <= r2 && x * x + y * y <= r2)
                 {
                     ChunkCoord coord = {.x = currentChunkX + x, .y = currentChunkY + y, .z = currentChunkZ + z};
@@ -148,14 +148,14 @@ namespace voxl
                     {
                         auto checkDistance = [this, &coord]()
                         {
-                            const int px      = m_playerChunkX.load();
-                            const int py      = m_playerChunkY.load();
-                            const int pz      = m_playerChunkZ.load();
-                            const int r       = m_atomicRenderDistance.load();
-                            const int dx      = coord.x - px;
-                            const int dy      = coord.y - py;
-                            const int dz      = coord.z - pz;
-                            const int r2      = (r + 2) * (r + 2);
+                            const int32_t px      = m_playerChunkX.load();
+                            const int32_t py      = m_playerChunkY.load();
+                            const int32_t pz      = m_playerChunkZ.load();
+                            const int32_t r       = m_atomicRenderDistance.load();
+                            const int32_t dx      = coord.x - px;
+                            const int32_t dy      = coord.y - py;
+                            const int32_t dz      = coord.z - pz;
+                            const int32_t r2      = (r + 2) * (r + 2);
                             const bool inCylX = (dy * dy + dz * dz <= r2);
                             const bool inCylZ = (dx * dx + dy * dy <= r2);
                             return !(inCylX && inCylZ);
@@ -179,10 +179,10 @@ namespace voxl
 
             for (auto it = m_chunkMap.begin(); it != m_chunkMap.end();)
             {
-                const int dx      = it->first.x - currentChunkX;
-                const int dy      = it->first.y - currentChunkY;
-                const int dz      = it->first.z - currentChunkZ;
-                const int r2      = (m_renderDistance + 2) * (m_renderDistance + 2);
+                const int32_t dx      = it->first.x - currentChunkX;
+                const int32_t dy      = it->first.y - currentChunkY;
+                const int32_t dz      = it->first.z - currentChunkZ;
+                const int32_t r2      = (m_renderDistance + 2) * (m_renderDistance + 2);
                 const bool inCylX = (dy * dy + dz * dz <= r2);
                 const bool inCylZ = (dx * dx + dy * dy <= r2);
                 if (!(inCylX && inCylZ))
@@ -259,13 +259,13 @@ namespace voxl
         const glm::vec3 rayStart = cameraPos / 0.05f;
         const glm::vec3 rayDir   = glm::normalize(cameraFront);
 
-        int x = static_cast<int>(std::floor(rayStart.x));
-        int y = static_cast<int>(std::floor(rayStart.y));
-        int z = static_cast<int>(std::floor(rayStart.z));
+        int32_t x = static_cast<int32_t>(std::floor(rayStart.x));
+        int32_t y = static_cast<int32_t>(std::floor(rayStart.y));
+        int32_t z = static_cast<int32_t>(std::floor(rayStart.z));
 
-        const int stepX = (rayDir.x > 0) ? 1 : ((rayDir.x < 0) ? -1 : 0);
-        const int stepY = (rayDir.y > 0) ? 1 : ((rayDir.y < 0) ? -1 : 0);
-        const int stepZ = (rayDir.z > 0) ? 1 : ((rayDir.z < 0) ? -1 : 0);
+        const int32_t stepX = (rayDir.x > 0) ? 1 : ((rayDir.x < 0) ? -1 : 0);
+        const int32_t stepY = (rayDir.y > 0) ? 1 : ((rayDir.y < 0) ? -1 : 0);
+        const int32_t stepZ = (rayDir.z > 0) ? 1 : ((rayDir.z < 0) ? -1 : 0);
 
         const float tDeltaX = (stepX != 0) ? std::abs(1.0f / rayDir.x) : std::numeric_limits<float>::max();
         const float tDeltaY = (stepY != 0) ? std::abs(1.0f / rayDir.y) : std::numeric_limits<float>::max();
@@ -279,11 +279,11 @@ namespace voxl
         float tMaxY = (stepY != 0) ? (nextBoundaryY - rayStart.y) / rayDir.y : std::numeric_limits<float>::max();
         float tMaxZ = (stepZ != 0) ? (nextBoundaryZ - rayStart.z) / rayDir.z : std::numeric_limits<float>::max();
 
-        int lastFaceNormalX = 0;
-        int lastFaceNormalY = 0;
-        int lastFaceNormalZ = 0;
+        int32_t lastFaceNormalX = 0;
+        int32_t lastFaceNormalY = 0;
+        int32_t lastFaceNormalZ = 0;
 
-        for (int i = 0; i < 200; ++i)
+        for (int32_t i = 0; i < 200; ++i)
         {
             // Ograniczenie sferyczne do 3 metrów (60 wokseli)
             const float currentDist = std::min({tMaxX, tMaxY, tMaxZ});
@@ -298,13 +298,13 @@ namespace voxl
                 }
                 else if (rightClick)
                 {
-                    const int px = x - lastFaceNormalX;
-                    const int py = y - lastFaceNormalY;
-                    const int pz = z - lastFaceNormalZ;
+                    const int32_t px = x - lastFaceNormalX;
+                    const int32_t py = y - lastFaceNormalY;
+                    const int32_t pz = z - lastFaceNormalZ;
 
-                    const int camX = static_cast<int>(std::floor(rayStart.x));
-                    const int camY = static_cast<int>(std::floor(rayStart.y));
-                    const int camZ = static_cast<int>(std::floor(rayStart.z));
+                    const int32_t camX = static_cast<int32_t>(std::floor(rayStart.x));
+                    const int32_t camY = static_cast<int32_t>(std::floor(rayStart.y));
+                    const int32_t camZ = static_cast<int32_t>(std::floor(rayStart.z));
 
                     if (px != camX || py != camY || pz != camZ)
                     {
@@ -384,19 +384,19 @@ namespace voxl
         loadWorld();
     }
 
-    void World::setBlockAt(int x, int y, int z, const Block block)
+    void World::setBlockAt(int32_t x, int32_t y, int32_t z, const Block block)
     {
-        const auto chunkX = static_cast<int>(std::floor(static_cast<float>(x) / Chunk::CHUNK_SIZE));
-        const auto chunkY = static_cast<int>(std::floor(static_cast<float>(y) / Chunk::CHUNK_SIZE));
-        const auto chunkZ = static_cast<int>(std::floor(static_cast<float>(z) / Chunk::CHUNK_SIZE));
+        const auto chunkX = static_cast<int32_t>(std::floor(static_cast<float>(x) / Chunk::CHUNK_SIZE));
+        const auto chunkY = static_cast<int32_t>(std::floor(static_cast<float>(y) / Chunk::CHUNK_SIZE));
+        const auto chunkZ = static_cast<int32_t>(std::floor(static_cast<float>(z) / Chunk::CHUNK_SIZE));
 
         const ChunkCoord coord = {.x = chunkX, .y = chunkY, .z = chunkZ};
         const auto it          = m_chunkMap.find(coord);
         if (it != m_chunkMap.end())
         {
-            const int lx = x - chunkX * static_cast<int>(Chunk::CHUNK_SIZE);
-            const int ly = y - chunkY * static_cast<int>(Chunk::CHUNK_SIZE);
-            const int lz = z - chunkZ * static_cast<int>(Chunk::CHUNK_SIZE);
+            const int32_t lx = x - chunkX * static_cast<int32_t>(Chunk::CHUNK_SIZE);
+            const int32_t ly = y - chunkY * static_cast<int32_t>(Chunk::CHUNK_SIZE);
+            const int32_t lz = z - chunkZ * static_cast<int32_t>(Chunk::CHUNK_SIZE);
             if (it->second->setBlock(lx, ly, lz, block))
             {
                 it->second->setDirty(true);
@@ -459,19 +459,19 @@ namespace voxl
         }
     }
 
-    Block World::getBlockAt(int x, int y, int z) const
+    Block World::getBlockAt(int32_t x, int32_t y, int32_t z) const
     {
-        const int chunkX = static_cast<int>(std::floor(static_cast<float>(x) / Chunk::CHUNK_SIZE));
-        const int chunkY = static_cast<int>(std::floor(static_cast<float>(y) / Chunk::CHUNK_SIZE));
-        const int chunkZ = static_cast<int>(std::floor(static_cast<float>(z) / Chunk::CHUNK_SIZE));
+        const int32_t chunkX = static_cast<int32_t>(std::floor(static_cast<float>(x) / Chunk::CHUNK_SIZE));
+        const int32_t chunkY = static_cast<int32_t>(std::floor(static_cast<float>(y) / Chunk::CHUNK_SIZE));
+        const int32_t chunkZ = static_cast<int32_t>(std::floor(static_cast<float>(z) / Chunk::CHUNK_SIZE));
 
         const ChunkCoord coord = {.x = chunkX, .y = chunkY, .z = chunkZ};
         const auto it          = m_chunkMap.find(coord);
         if (it != m_chunkMap.end())
         {
-            const int lx = x - chunkX * static_cast<int>(Chunk::CHUNK_SIZE);
-            const int ly = y - chunkY * static_cast<int>(Chunk::CHUNK_SIZE);
-            const int lz = z - chunkZ * static_cast<int>(Chunk::CHUNK_SIZE);
+            const int32_t lx = x - chunkX * static_cast<int32_t>(Chunk::CHUNK_SIZE);
+            const int32_t ly = y - chunkY * static_cast<int32_t>(Chunk::CHUNK_SIZE);
+            const int32_t lz = z - chunkZ * static_cast<int32_t>(Chunk::CHUNK_SIZE);
             return it->second->getBlock(lx, ly, lz);
         }
         return {BlockType::Air};
@@ -496,7 +496,7 @@ namespace voxl
     {
         const auto chunk = m_chunkMap[coord];
 
-        auto linkSingle = [&](int dx, int dy, int dz, int thisSide, int neighborSide)
+        auto linkSingle = [&](int32_t dx, int32_t dy, int32_t dz, int32_t thisSide, int32_t neighborSide)
         {
             const ChunkCoord nCoord = {.x = coord.x + dx, .y = coord.y + dy, .z = coord.z + dz};
             if (const auto nIt = m_chunkMap.find(nCoord); nIt != m_chunkMap.end())

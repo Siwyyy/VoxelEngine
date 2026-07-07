@@ -27,12 +27,12 @@ namespace voxl
 
         static constexpr std::array<uint16_t, 36> indices = {
             {
-                0, 1, 2, 2, 3, 0, // Przód
-                1, 5, 6, 6, 2, 1, // Prawa
-                5, 4, 7, 7, 6, 5, // Tył
-                4, 0, 3, 3, 7, 4, // Lewa
-                3, 2, 6, 6, 7, 3, // Góra
-                4, 5, 1, 1, 0, 4 // Dół
+                0u, 1u, 2u, 2u, 3u, 0u, // Przód
+                1u, 5u, 6u, 6u, 2u, 1u, // Prawa
+                5u, 4u, 7u, 7u, 6u, 5u, // Tył
+                4u, 0u, 3u, 3u, 7u, 4u, // Lewa
+                3u, 2u, 6u, 6u, 7u, 3u, // Góra
+                4u, 5u, 1u, 1u, 0u, 4u // Dół
             }
         };
     };

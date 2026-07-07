@@ -1,6 +1,7 @@
 #include "Chunk.h"
 
 #include <array>
+#include <cstdint>
 #include <fstream>
 #include <mdspan>
 #include <mutex>
@@ -46,8 +47,8 @@ namespace voxl
 
     void Chunk::generateTerrain()
     {
-        auto coords = std::views::cartesian_product(std::views::iota(0, static_cast<int>(CHUNK_SIZE)),
-                                                    std::views::iota(0, static_cast<int>(CHUNK_SIZE)));
+        auto coords = std::views::cartesian_product(std::views::iota(0, static_cast<int32_t>(CHUNK_SIZE)),
+                                                    std::views::iota(0, static_cast<int32_t>(CHUNK_SIZE)));
         const std::mdspan<Block, std::extents<size_t, CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE>> span(m_blocks.data());
 
         for (const auto [x,z]: coords)
@@ -56,11 +57,11 @@ namespace voxl
             const float globalZ = m_position.z + static_cast<float>(z);
 
             const float noiseValue  = m_noise.GetNoise(globalX, globalZ);
-            const int terrainHeight = static_cast<int>((noiseValue + 1.0f) * 0.5f * 60.0f) + 15;
+            const int32_t terrainHeight = static_cast<int32_t>((noiseValue + 1.0f) * 0.5f * 60.0f) + 15;
 
             for (const auto y: std::views::iota(0ULL, CHUNK_SIZE))
             {
-                if (const int globalY = static_cast<int>(std::round(m_position.y)) + static_cast<int>(y); globalY == terrainHeight - 1)
+                if (const int32_t globalY = static_cast<int32_t>(std::round(m_position.y)) + static_cast<int32_t>(y); globalY == terrainHeight - 1)
                 {
                     span[x, y, z] = BlockType::Grass;
                 }
@@ -89,19 +90,19 @@ namespace voxl
         std::vector<Vertex> vertices;
         std::vector<uint32_t> indices;
 
-        for (int d = 0; d < 3; ++d)
+        for (int32_t d = 0; d < 3; ++d)
         {
-            int i, j, k, l, w, h;
-            int u        = (d + 1) % 3;
-            int v        = (d + 2) % 3;
+            int32_t i, j, k, l, w, h;
+            int32_t u        = (d + 1) % 3;
+            int32_t v        = (d + 2) % 3;
             std::array x = {0, 0, 0};
             std::array q = {0, 0, 0};
             q[d]         = 1;
 
-            std::array<int, 3> dims = {CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE};
-            int dim_d               = dims[d];
-            int dim_u               = dims[u];
-            int dim_v               = dims[v];
+            std::array dims = {static_cast<int32_t>(CHUNK_SIZE), static_cast<int32_t>(CHUNK_SIZE), static_cast<int32_t>(CHUNK_SIZE)};
+            int32_t dim_d               = dims[d];
+            int32_t dim_u               = dims[u];
+            int32_t dim_v               = dims[v];
 
             struct MaskCell
             {
@@ -195,7 +196,7 @@ namespace voxl
                             v3               += offset;
                             v4               += offset;
 
-                            int faceIndex = 0;
+                            int32_t faceIndex = 0;
                             if (d == 0) faceIndex = c.backFace ? 2 : 3;
                             else if (d == 1) faceIndex = c.backFace ? 5 : 4;
                             else faceIndex             = c.backFace ? 1 : 0;
@@ -306,7 +307,7 @@ namespace voxl
         setMeshing(false);
     }
 
-    bool Chunk::setBlock(int x, int y, int z, Block block)
+    bool Chunk::setBlock(int32_t x, int32_t y, int32_t z, Block block)
     {
         if (x >= 0 && std::cmp_less(x, CHUNK_SIZE) && y >= 0 && std::cmp_less(y, CHUNK_SIZE) && z >= 0 && std::cmp_less(z, CHUNK_SIZE))
         {
@@ -323,7 +324,7 @@ namespace voxl
         return false;
     }
 
-    Block Chunk::getBlock(const int x, const int y, const int z) const
+    Block Chunk::getBlock(const int32_t x, const int32_t y, const int32_t z) const
     {
         if (x >= 0 && std::cmp_less(x, CHUNK_SIZE) && y >= 0 && std::cmp_less(y, CHUNK_SIZE) && z >= 0 && std::cmp_less(z, CHUNK_SIZE))
         {
@@ -426,13 +427,13 @@ namespace voxl
         return true;
     }
 
-    bool Chunk::isFaceVisible(int x, int y, int z) const
+    bool Chunk::isFaceVisible(int32_t x, int32_t y, int32_t z) const
     {
         const BlockType type = getBlock(x, y, z);
         return type == BlockType::Air;
     }
 
-    void Chunk::addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int x, int y, int z, int faceIndex,
+    void Chunk::addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int32_t x, int32_t y, int32_t z, int32_t faceIndex,
                         Block block) const
     {
         auto startIndex = static_cast<uint32_t>(vertices.size());
@@ -456,7 +457,7 @@ namespace voxl
         else if (faceIndex == 2 || faceIndex == 3) color *= 0.6f;
         else if (faceIndex == 5) color *= 0.4f;
 
-        for (int i = 0; i < 4; ++i)
+        for (int32_t i = 0; i < 4; ++i)
         {
             Vertex v{};
             v.pos   = FACE_VERTICES[faceIndex][i] + glm::vec3(x, y, z) + m_position;

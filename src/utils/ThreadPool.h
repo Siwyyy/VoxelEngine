@@ -7,6 +7,7 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include <cstdint>
 
 namespace voxl
 {
@@ -15,7 +16,7 @@ namespace voxl
     public:
         explicit ThreadPool(const size_t numThreads)
         {
-            for (size_t i = 0; i < numThreads; ++i)
+            for (size_t i = 0u; i < numThreads; ++i)
             {
                 m_threads.emplace_back([this]
                 {
@@ -48,7 +49,7 @@ namespace voxl
         }
 
         template<class F, class... Args>
-        auto enqueueWithPriority(int priority, F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
+        auto enqueueWithPriority(int32_t priority, F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
         {
             using return_type = std::invoke_result_t<F, Args...>;
             std::packaged_task<return_type()> task(
@@ -84,7 +85,7 @@ namespace voxl
 
     private:
         struct TaskWrapper {
-            int priority;
+            int32_t priority;
             uint64_t ticket;
             std::move_only_function<void()> func;
 
@@ -99,6 +100,6 @@ namespace voxl
         std::mutex m_mutex;
         std::condition_variable m_cv;
         bool m_stop = false;
-        uint64_t m_ticketCounter = 0;
+        uint64_t m_ticketCounter = 0u;
     };
 } // namespace voxl

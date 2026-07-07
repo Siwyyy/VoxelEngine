@@ -1,5 +1,6 @@
 #include "GraphicsPipeline.h"
 
+#include <cstdint>
 #include <array>
 #include <stdexcept>
 #include <vector>
@@ -34,7 +35,7 @@ namespace voxl
 
         VkPipelineVertexInputStateCreateInfo vertexInputInfo{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-            .vertexBindingDescriptionCount = 1,
+            .vertexBindingDescriptionCount = 1u,
             .pVertexBindingDescriptions = &bindingDescription,
             .vertexAttributeDescriptionCount = static_cast<uint32_t>(attributeDescriptions.size()),
             .pVertexAttributeDescriptions = attributeDescriptions.data()
@@ -48,8 +49,8 @@ namespace voxl
 
         VkPipelineViewportStateCreateInfo viewportState{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-            .viewportCount = 1,
-            .scissorCount = 1
+            .viewportCount = 1u,
+            .scissorCount = 1u
         };
 
         VkPipelineRasterizationStateCreateInfo rasterizer{
@@ -87,7 +88,7 @@ namespace voxl
         VkPipelineColorBlendStateCreateInfo colorBlending{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
             .logicOpEnable = VK_FALSE,
-            .attachmentCount = 1,
+            .attachmentCount = 1u,
             .pAttachments = &colorBlendAttachment
         };
 
@@ -103,13 +104,13 @@ namespace voxl
 
         VkPushConstantRange pushConstantRange{
             .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-            .offset = 0,
+            .offset = 0u,
             .size = sizeof(glm::mat4)
         };
 
         VkPipelineLayoutCreateInfo pipelineLayoutInfo{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-            .pushConstantRangeCount = 1,
+            .pushConstantRangeCount = 1u,
             .pPushConstantRanges = &pushConstantRange
         };
 
@@ -120,7 +121,7 @@ namespace voxl
 
         VkPipelineRenderingCreateInfo pipelineRenderingCreateInfo{
             .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-            .colorAttachmentCount = 1,
+            .colorAttachmentCount = 1u,
             .pColorAttachmentFormats = &swapchainImageFormat,
             .depthAttachmentFormat = depthFormat
         };
@@ -128,7 +129,7 @@ namespace voxl
         VkGraphicsPipelineCreateInfo pipelineInfo{
             .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
             .pNext = &pipelineRenderingCreateInfo,
-            .stageCount = 2,
+            .stageCount = 2u,
             .pStages = shaderStages.data(),
             .pVertexInputState = &vertexInputInfo,
             .pInputAssemblyState = &inputAssembly,
@@ -140,10 +141,10 @@ namespace voxl
             .pDynamicState = &dynamicState,
             .layout = m_layout,
             .renderPass = VK_NULL_HANDLE,
-            .subpass = 0
+            .subpass = 0u
         };
 
-        if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &m_pipeline) != VK_SUCCESS)
+        if (vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1u, &pipelineInfo, nullptr, &m_pipeline) != VK_SUCCESS)
         {
             throw std::runtime_error("Failed to create graphics pipeline!");
         }

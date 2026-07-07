@@ -118,7 +118,7 @@ namespace voxl
                 ImGui_ImplGlfw_NewFrame();
                 ImGui::NewFrame();
 
-                ImGui::SetNextWindowPos(ImVec2(0, 0));
+                ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
                 ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
                 ImGui::Begin("Saving Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
@@ -160,7 +160,7 @@ namespace voxl
                 ImGui_ImplGlfw_NewFrame();
                 ImGui::NewFrame();
 
-                ImGui::SetNextWindowPos(ImVec2(0, 0));
+                ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
                 ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
                 ImGui::Begin("Loading Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
@@ -202,8 +202,8 @@ namespace voxl
             ImGui_ImplGlfw_NewFrame();
             ImGui::NewFrame();
 
-            ImGui::SetNextWindowPos(ImVec2(10, 10), ImGuiCond_Once);
-            ImGui::SetNextWindowSize(ImVec2(350, 250), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowPos(ImVec2(10.0f, 10.0f), ImGuiCond_Once);
+            ImGui::SetNextWindowSize(ImVec2(350.0f, 250.0f), ImGuiCond_FirstUseEver);
             ImGui::Begin("Debug Info");
 
             m_worldSizeUpdateTimer += deltaTime;
@@ -242,8 +242,9 @@ namespace voxl
 
             ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 
-            int currentRd = m_world->getRenderDistance();
-            if (ImGui::SliderInt("Render Distance", &currentRd, 2, 32)) { m_world->setRenderDistance(currentRd); }
+            int32_t currentRd = m_world->getRenderDistance();
+            int currentRdInt = currentRd;
+            if (ImGui::SliderInt("Render Distance", &currentRdInt, 2, 32)) { m_world->setRenderDistance(currentRdInt); }
 
             float memLimit = m_world->getMemoryLimitGB();
             if (ImGui::SliderFloat("RAM Limit (GB)", &memLimit, 1.0f, 64.0f)) { m_world->setMemoryLimitGB(memLimit); }
@@ -256,7 +257,7 @@ namespace voxl
             ImGui::Text("Queued Chunks (Generating): %zu", m_world->getQueuedChunksCount());
             ImGui::Text("Pending Deletion (Saving): %zu", m_world->getChunksToDeleteCount());
 
-            uint32_t totalIndices = 0;
+            uint32_t totalIndices = 0u;
             for (const auto& chunk: activeChunks) { totalIndices += chunk->getIndexCount(); }
             const uint32_t totalVertices = (totalIndices / 6) * 4;
 
@@ -266,8 +267,8 @@ namespace voxl
 
             ImGui::End();
 
-            ImGui::SetNextWindowPos(ImVec2(10, 270), ImGuiCond_Once);
-            ImGui::SetNextWindowSize(ImVec2(350, 200), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowPos(ImVec2(10.0f, 270.0f), ImGuiCond_Once);
+            ImGui::SetNextWindowSize(ImVec2(350.0f, 200.0f), ImGuiCond_FirstUseEver);
             ImGui::Begin("World Selection");
             ImGui::Text("Available Worlds:");
             if (std::filesystem::exists("saves"))
@@ -288,8 +289,8 @@ namespace voxl
             if (ImGui::Button("Create / Load World")) { m_pendingWorldLoad = std::string(worldNameBuffer.data()); }
             ImGui::End();
 
-            ImGui::SetNextWindowPos(ImVec2(10, 480), ImGuiCond_Once);
-            ImGui::SetNextWindowSize(ImVec2(350, 240), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowPos(ImVec2(10.0f, 480.0f), ImGuiCond_Once);
+            ImGui::SetNextWindowSize(ImVec2(350.0f, 240.0f), ImGuiCond_FirstUseEver);
             ImGui::Begin("Performance Profiler");
 
             float avgCpu = std::ranges::fold_left(m_frameTimes, 0.0f, std::plus{});
@@ -300,12 +301,12 @@ namespace voxl
             ImGui::Text("CPU Frame Time: %.2f ms", avgCpu);
             ImGui::PlotLines("##CPUGraph", m_frameTimes.data(), static_cast<int>(m_frameTimes.size()),
                              static_cast<int>(m_frameTimeIndex),
-                             "CPU Frame Time (ms)", 0.0f, 30.0f, ImVec2(ImGui::GetContentRegionAvail().x, 60));
+                             "CPU Frame Time (ms)", 0.0f, 30.0f, ImVec2(ImGui::GetContentRegionAvail().x, 60.0f));
 
             ImGui::Text("GPU Frame Time: %.2f ms", avgGpu);
             ImGui::PlotLines("##GPUGraph", m_gpuFrameTimes.data(), static_cast<int>(m_gpuFrameTimes.size()),
                              static_cast<int>(m_frameTimeIndex),
-                             "GPU Frame Time (ms)", 0.0f, 30.0f, ImVec2(ImGui::GetContentRegionAvail().x, 60));
+                             "GPU Frame Time (ms)", 0.0f, 30.0f, ImVec2(ImGui::GetContentRegionAvail().x, 60.0f));
 
             ImGui::End();
 

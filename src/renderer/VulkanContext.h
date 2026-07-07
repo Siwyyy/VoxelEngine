@@ -34,7 +34,7 @@ namespace voxl
 
     constexpr std::array<const char*, 1> DEVICE_EXTENSIONS = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
-    constexpr int MAX_FRAMES_IN_FLIGHT = 2;
+    constexpr uint32_t MAX_FRAMES_IN_FLIGHT = 2u;
 
 #ifdef ENABLE_VULKAN_VALIDATION
     constexpr bool ENABLE_VALIDATION_LAYERS = true;
@@ -96,7 +96,7 @@ namespace voxl
         std::vector<VkSemaphore> m_imageAvailableSemaphores;
         std::vector<VkSemaphore> m_renderFinishedSemaphores;
         std::vector<VkFence> m_inFlightFences;
-        uint32_t m_currentFrame = 0;
+        uint32_t m_currentFrame = 0u;
 
         VkQueryPool m_queryPool          = VK_NULL_HANDLE;
         float m_timestampPeriod          = 1.0f;
@@ -109,9 +109,9 @@ namespace voxl
         VkBuffer m_indirectBuffer                = VK_NULL_HANDLE;
         VmaAllocation m_indirectBufferAllocation = VK_NULL_HANDLE;
         void* m_indirectMappedData               = nullptr;
-        uint32_t m_maxIndirectCommands           = 30000;
+        uint32_t m_maxIndirectCommands           = 30000u;
 
-        uint32_t m_drawnChunksCount = 0;
+        uint32_t m_drawnChunksCount = 0u;
 
         void createInstance();
         void setupDebugMessenger();

@@ -188,7 +188,7 @@ namespace voxl
         vkAcquireNextImageKHR(m_device, m_swapchain, UINT64_MAX, m_imageAvailableSemaphores[m_currentFrame], VK_NULL_HANDLE,
                               &imageIndex);
 
-        vkResetCommandBuffer(m_commandBuffers[m_currentFrame], 0);
+        vkResetCommandBuffer(m_commandBuffers[m_currentFrame], 0u);
         recordCommandBuffer(m_commandBuffers[m_currentFrame], imageIndex, viewMatrix, chunks);
 
         const std::array waitSemaphores                          = {m_imageAvailableSemaphores[m_currentFrame]};
@@ -240,9 +240,9 @@ namespace voxl
             .Instance = m_instance,
             .PhysicalDevice = m_physicalDevice,
             .Device = m_device,
-            .QueueFamily = findQueueFamilies(m_physicalDevice).graphicsFamily.value_or(0),
+            .QueueFamily = findQueueFamilies(m_physicalDevice).graphicsFamily.value_or(0u),
             .Queue = m_graphicsQueue,
-            .DescriptorPoolSize = 1000,
+            .DescriptorPoolSize = 1000u,
             .MinImageCount = MAX_FRAMES_IN_FLIGHT,
             .ImageCount = MAX_FRAMES_IN_FLIGHT,
             .PipelineInfoMain = ImGui_ImplVulkan_PipelineInfo{
@@ -343,10 +343,10 @@ namespace voxl
 
     void VulkanContext::pickPhysicalDevice()
     {
-        uint32_t deviceCount = 0;
+        uint32_t deviceCount = 0u;
         vkEnumeratePhysicalDevices(m_instance, &deviceCount, nullptr);
 
-        if (deviceCount == 0)
+        if (deviceCount == 0u)
         {
             throw std::runtime_error("Failed to find GPUs with Vulkan support!");
         }
@@ -374,7 +374,7 @@ namespace voxl
         auto [graphicsFamily, presentFamily] = findQueueFamilies(m_physicalDevice);
 
         std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
-        std::set uniqueQueueFamilies = {graphicsFamily.value_or(0), presentFamily.value_or(0)};
+        std::set uniqueQueueFamilies = {graphicsFamily.value_or(0u), presentFamily.value_or(0u)};
 
         float queuePriority = 1.0f;
         for (uint32_t queueFamily: uniqueQueueFamilies)
@@ -410,8 +410,8 @@ namespace voxl
             throw std::runtime_error("Failed to create logical device!");
         }
 
-        vkGetDeviceQueue(m_device, graphicsFamily.value_or(0), 0, &m_graphicsQueue);
-        vkGetDeviceQueue(m_device, presentFamily.value_or(0), 0, &m_presentQueue);
+        vkGetDeviceQueue(m_device, graphicsFamily.value_or(0u), 0u, &m_graphicsQueue);
+        vkGetDeviceQueue(m_device, presentFamily.value_or(0u), 0u, &m_presentQueue);
 
         VmaAllocatorCreateInfo allocatorInfo{
             .physicalDevice = m_physicalDevice,
@@ -499,10 +499,10 @@ namespace voxl
                 },
                 .subresourceRange = {
                     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .baseMipLevel = 0,
-                    .levelCount = 1,
-                    .baseArrayLayer = 0,
-                    .layerCount = 1
+                    .baseMipLevel = 0u,
+                    .levelCount = 1u,
+                    .baseArrayLayer = 0u,
+                    .layerCount = 1u
                 }
             };
 
@@ -552,10 +552,10 @@ namespace voxl
             .format = m_depthFormat,
             .subresourceRange = {
                 .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-                .baseMipLevel = 0,
-                .levelCount = 1,
-                .baseArrayLayer = 0,
-                .layerCount = 1
+                .baseMipLevel = 0u,
+                .levelCount = 1u,
+                .baseArrayLayer = 0u,
+                .layerCount = 1u
             }
         };
 
@@ -572,7 +572,7 @@ namespace voxl
         const VkCommandPoolCreateInfo poolInfo{
             .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
             .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
-            .queueFamilyIndex = queueFamilyIndices.graphicsFamily.value_or(0)
+            .queueFamilyIndex = queueFamilyIndices.graphicsFamily.value_or(0u)
         };
 
         if (vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_commandPool) != VK_SUCCESS)
@@ -662,7 +662,7 @@ namespace voxl
             throw std::runtime_error("Failed to begin recording command buffer!");
         }
 
-        vkCmdResetQueryPool(commandBuffer, m_queryPool, m_currentFrame * 2, 2);
+        vkCmdResetQueryPool(commandBuffer, m_queryPool, m_currentFrame * 2, 2u);
         vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_queryPool, m_currentFrame * 2);
 
         VkImageMemoryBarrier imageMemoryBarrier{
@@ -673,20 +673,20 @@ namespace voxl
             .image = m_swapchainImages[imageIndex],
             .subresourceRange = {
                 .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .baseMipLevel = 0,
-                .levelCount = 1,
-                .baseArrayLayer = 0,
-                .layerCount = 1
+                .baseMipLevel = 0u,
+                .levelCount = 1u,
+                .baseArrayLayer = 0u,
+                .layerCount = 1u
             }
         };
 
         vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                             VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0u, 0u, nullptr, 0u, nullptr, 1u,
                              &imageMemoryBarrier);
 
         VkImageMemoryBarrier depthBarrier{
             .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-            .srcAccessMask = 0,
+            .srcAccessMask = 0u,
             .dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
             .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
             .newLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -695,17 +695,17 @@ namespace voxl
             .image = m_depthImage,
             .subresourceRange = {
                 .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-                .baseMipLevel = 0,
-                .levelCount = 1,
-                .baseArrayLayer = 0,
-                .layerCount = 1
+                .baseMipLevel = 0u,
+                .levelCount = 1u,
+                .baseArrayLayer = 0u,
+                .layerCount = 1u
             }
         };
 
         vkCmdPipelineBarrier(commandBuffer,
                              VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                              VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &depthBarrier);
+                             0u, 0u, nullptr, 0u, nullptr, 1u, &depthBarrier);
 
         VkRenderingAttachmentInfo colorAttachmentInfo{
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -725,7 +725,7 @@ namespace voxl
             .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
             .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
             .clearValue = {
-                .depthStencil = {.depth = 1.0f, .stencil = 0}
+                .depthStencil = {.depth = 1.0f, .stencil = 0u}
             }
         };
 
@@ -735,8 +735,8 @@ namespace voxl
                 .offset = {.x = 0, .y = 0},
                 .extent = m_swapchainExtent
             },
-            .layerCount = 1,
-            .colorAttachmentCount = 1,
+            .layerCount = 1u,
+            .colorAttachmentCount = 1u,
             .pColorAttachments = &colorAttachmentInfo,
             .pDepthAttachment = &depthAttachmentInfo
         };
@@ -753,13 +753,13 @@ namespace voxl
             .minDepth = 0.0f,
             .maxDepth = 1.0f
         };
-        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+        vkCmdSetViewport(commandBuffer, 0u, 1u, &viewport);
 
         VkRect2D scissor{
             .offset = {.x = 0, .y = 0},
             .extent = m_swapchainExtent
         };
-        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+        vkCmdSetScissor(commandBuffer, 0u, 1u, &scissor);
 
         glm::mat4 projOriginal = glm::perspective(glm::radians(45.0f),
                                                   static_cast<float>(m_swapchainExtent.width) / static_cast<float>(
@@ -775,15 +775,15 @@ namespace voxl
         glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(0.05f));
         glm::mat4 mvp   = vp * model;
 
-        vkCmdPushConstants(commandBuffer, m_graphicsPipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0,
+        vkCmdPushConstants(commandBuffer, m_graphicsPipeline->getLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0u,
                            sizeof(glm::mat4), &mvp);
 
         std::array<VkBuffer, 1> vertexBuffers = {m_megaVertexBuffer->getBuffer()};
-        std::array<VkDeviceSize, 1> offsets   = {};
-        vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers.data(), offsets.data());
-        vkCmdBindIndexBuffer(commandBuffer, m_megaIndexBuffer->getBuffer(), 0, VK_INDEX_TYPE_UINT32);
+        std::array<VkDeviceSize, 1> offsets   = {0u};
+        vkCmdBindVertexBuffers(commandBuffer, 0u, 1u, vertexBuffers.data(), offsets.data());
+        vkCmdBindIndexBuffer(commandBuffer, m_megaIndexBuffer->getBuffer(), 0u, VK_INDEX_TYPE_UINT32);
 
-        m_drawnChunksCount = 0;
+        m_drawnChunksCount = 0u;
 
         auto isVisible = [&frustum](const Chunk* chunk) {
             const glm::vec3 minAABB = (chunk->getPosition() - glm::vec3(0.5f)) * 0.05f;
@@ -794,10 +794,10 @@ namespace voxl
         auto toIndirectCmd = [](const Chunk* chunk) -> VkDrawIndexedIndirectCommand {
             return {
                 .indexCount = chunk->getIndexCount(),
-                .instanceCount = 1,
+                .instanceCount = 1u,
                 .firstIndex = static_cast<uint32_t>(chunk->getIndexOffset() / sizeof(uint32_t)),
                 .vertexOffset = static_cast<int32_t>(chunk->getVertexOffset() / sizeof(Vertex)),
-                .firstInstance = 0
+                .firstInstance = 0u
             };
         };
 
@@ -808,9 +808,9 @@ namespace voxl
         
         m_drawnChunksCount = static_cast<uint32_t>(std::distance(mappedCmds, out));
 
-        if (m_drawnChunksCount > 0)
+        if (m_drawnChunksCount > 0u)
         {
-            vkCmdDrawIndexedIndirect(commandBuffer, m_indirectBuffer, 0, m_drawnChunksCount,
+            vkCmdDrawIndexedIndirect(commandBuffer, m_indirectBuffer, 0u, m_drawnChunksCount,
                                      sizeof(VkDrawIndexedIndirectCommand));
         }
 
@@ -821,12 +821,12 @@ namespace voxl
         vkCmdWriteTimestamp(commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_queryPool, m_currentFrame * 2 + 1);
 
         imageMemoryBarrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        imageMemoryBarrier.dstAccessMask = 0;
+        imageMemoryBarrier.dstAccessMask = 0u;
         imageMemoryBarrier.oldLayout     = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         imageMemoryBarrier.newLayout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
         vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &imageMemoryBarrier);
+                             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0u, 0u, nullptr, 0u, nullptr, 1u, &imageMemoryBarrier);
 
         if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS)
         {
@@ -876,13 +876,13 @@ namespace voxl
     {
         QueueFamilyIndices indices;
 
-        uint32_t queueFamilyCount = 0;
+        uint32_t queueFamilyCount = 0u;
         vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, nullptr);
 
         std::vector<VkQueueFamilyProperties> queueFamilies(queueFamilyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(device, &queueFamilyCount, queueFamilies.data());
 
-        int i = 0;
+        uint32_t i = 0u;
         for (const auto& queueFamily: queueFamilies)
         {
             if (queueFamily.queueFlags & VK_QUEUE_GRAPHICS_BIT)
@@ -914,7 +914,7 @@ namespace voxl
         VkPhysicalDeviceMemoryProperties memProperties;
         vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &memProperties);
 
-        for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++)
+        for (uint32_t i = 0u; i < memProperties.memoryTypeCount; i++)
         {
             if ((typeFilter & (1 << i)) && (memProperties.memoryTypes[i].propertyFlags & properties) == properties)
             {
@@ -956,19 +956,19 @@ namespace voxl
 
         vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, m_surface, &details.capabilities);
 
-        uint32_t formatCount;
+        uint32_t formatCount = 0u;
         vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_surface, &formatCount, nullptr);
 
-        if (formatCount != 0)
+        if (formatCount != 0u)
         {
             details.formats.resize(formatCount);
             vkGetPhysicalDeviceSurfaceFormatsKHR(device, m_surface, &formatCount, details.formats.data());
         }
 
-        uint32_t presentModeCount;
+        uint32_t presentModeCount = 0u;
         vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, &presentModeCount, nullptr);
 
-        if (presentModeCount != 0)
+        if (presentModeCount != 0u)
         {
             details.presentModes.resize(presentModeCount);
             vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, &presentModeCount,
@@ -1010,7 +1010,7 @@ namespace voxl
             return capabilities.currentExtent;
         }
 
-        int width, height;
+        int32_t width, height;
         glfwGetFramebufferSize(window, &width, &height);
 
         VkExtent2D actualExtent = {
@@ -1058,7 +1058,7 @@ namespace voxl
 
     std::vector<const char*> VulkanContext::getRequiredExtensions()
     {
-        uint32_t glfwExtensionCount = 0;
+        uint32_t glfwExtensionCount = 0u;
         const char** glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 
         std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);

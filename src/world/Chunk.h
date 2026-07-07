@@ -1,6 +1,6 @@
 #pragma once
-
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -52,10 +52,10 @@ namespace voxl
 
         [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
 
-        void setNeighbor(int direction, const std::weak_ptr<Chunk>& neighbor) { m_neighbors[direction] = neighbor; }
+        void setNeighbor(int32_t direction, const std::weak_ptr<Chunk>& neighbor) { m_neighbors[direction] = neighbor; }
 
-        bool setBlock(int x, int y, int z, Block block);
-        [[nodiscard]] Block getBlock(int x, int y, int z) const;
+        bool setBlock(int32_t x, int32_t y, int32_t z, Block block);
+        [[nodiscard]] Block getBlock(int32_t x, int32_t y, int32_t z) const;
 
         bool save(const std::string& filepath);
         bool load(const std::string& filepath);
@@ -91,8 +91,8 @@ namespace voxl
         bool m_isSaveDirty = false;
         bool m_highPriorityMesh = false;
 
-        uint32_t m_indexCount = 0;
-        uint32_t m_newIndexCount = 0;
+        uint32_t m_indexCount = 0u;
+        uint32_t m_newIndexCount = 0u;
 
         MegaBuffer* m_megaVertexBuffer;
         MegaBuffer* m_megaIndexBuffer;
@@ -101,9 +101,9 @@ namespace voxl
         std::optional<BlockAllocation> m_newVertexAllocation;
         std::optional<BlockAllocation> m_newIndexAllocation;
 
-        [[nodiscard]] bool isFaceVisible(int x, int y, int z) const;
+        [[nodiscard]] bool isFaceVisible(int32_t x, int32_t y, int32_t z) const;
 
-        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int x, int y, int z, int faceIndex,
+        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int32_t x, int32_t y, int32_t z, int32_t faceIndex,
                      Block block) const;
     };
 } // namespace voxl
