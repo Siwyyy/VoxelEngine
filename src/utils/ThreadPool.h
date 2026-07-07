@@ -62,7 +62,7 @@ namespace voxl
             {
                 std::unique_lock lock(m_mutex);
                 if (m_stop) { throw std::runtime_error("enqueue on stopped ThreadPool"); }
-                uint64_t ticket = m_ticketCounter++;
+                const uint64_t ticket = m_ticketCounter++;
                 m_tasks.push(TaskWrapper{priority, ticket, [t = std::move(task)]() mutable { t(); }});
             }
             m_cv.notify_one();
@@ -72,7 +72,7 @@ namespace voxl
         template<class F, class... Args>
         auto enqueue(F&& f, Args&&... args) -> std::future<std::invoke_result_t<F, Args...>>
         {
-            return enqueueWithPriority(0, std::forward<F>(f), std::forward<Args>(args)...);
+            return enqueueWithPriority(100, std::forward<F>(f), std::forward<Args>(args)...);
         }
 
         void clearTasks()
@@ -89,8 +89,8 @@ namespace voxl
             std::move_only_function<void()> func;
 
             bool operator<(const TaskWrapper& other) const {
-                if (priority != other.priority) return priority < other.priority;
-                return ticket > other.ticket; // Mniejszy bilet (starsze zadanie) ma wyższy priorytet!
+                if (priority != other.priority) return priority > other.priority; // 0 to najwyższy priorytet (min-heap)
+                return ticket > other.ticket; // Mniejszy bilet (starsze zadanie) ma wyższy priorytet
             }
         };
 

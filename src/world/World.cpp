@@ -64,7 +64,7 @@ namespace voxl
             {
                 chunk->setDirty(false);
                 chunk->setMeshing(true);
-                int priority = chunk->isHighPriorityMesh() ? 100 : 0;
+                int priority = chunk->isHighPriorityMesh() ? 0 : 100;
                 chunk->setHighPriorityMesh(false);
                 m_meshingThreadPool->enqueueWithPriority(priority, [chunk]()
                 {
