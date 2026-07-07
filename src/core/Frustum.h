@@ -16,8 +16,8 @@ namespace voxl
         {
             normal        = glm::vec3(p);
             const float l = glm::length(normal);
-            normal        /= l;
-            distance      = p.w / l;
+            normal /= l;
+            distance = p.w / l;
         }
     };
 

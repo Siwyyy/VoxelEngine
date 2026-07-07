@@ -21,9 +21,9 @@ namespace voxl
         static glm::vec2 getMousePosition() { return s_instance->getMousePositionImpl(); }
 
     protected:
-        [[nodiscard]] virtual bool isKeyPressedImpl(KeyCode keycode) const = 0;
+        [[nodiscard]] virtual bool isKeyPressedImpl(KeyCode keycode) const          = 0;
         [[nodiscard]] virtual bool isMouseButtonPressedImpl(MouseCode button) const = 0;
-        [[nodiscard]] virtual glm::vec2 getMousePositionImpl() const = 0;
+        [[nodiscard]] virtual glm::vec2 getMousePositionImpl() const                = 0;
 
     public:
         static Input* s_instance;

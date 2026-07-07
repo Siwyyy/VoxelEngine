@@ -9,15 +9,15 @@ namespace voxl
         : m_allocator(allocator)
     {
         const VkBufferCreateInfo bufferInfo{
-            .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-            .size = capacity,
-            .usage = usage,
-            .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+            .sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size        = capacity,
+            .usage       = usage,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         };
 
         constexpr VmaAllocationCreateInfo allocInfo{
             .flags = VMA_ALLOCATION_CREATE_MAPPED_BIT,
-            .usage = VMA_MEMORY_USAGE_CPU_TO_GPU
+            .usage = VMA_MEMORY_USAGE_CPU_TO_GPU,
         };
 
         VmaAllocationInfo vmaAllocInfo;
@@ -40,7 +40,8 @@ namespace voxl
 
     std::optional<BlockAllocation> MegaBuffer::allocate(uint32_t size)
     {
-        if (size == 0) return std::nullopt;
+        if (size == 0)
+            return std::nullopt;
         std::scoped_lock lock(m_mutex);
         for (auto it = m_freeBlocks.begin(); it != m_freeBlocks.end(); ++it)
         {
@@ -57,7 +58,7 @@ namespace voxl
                 else
                 {
                     it->offset += size;
-                    it->size   -= size;
+                    it->size -= size;
                 }
                 return alloc;
             }
@@ -69,10 +70,10 @@ namespace voxl
     {
         std::scoped_lock lock(m_mutex);
 
-        const auto it = m_freeBlocks.insert(std::ranges::find_if(m_freeBlocks, [&](const BlockAllocation& fb)
-        {
-            return fb.offset > block.offset;
-        }), block);
+        const auto it = m_freeBlocks.insert(std::ranges::find_if(m_freeBlocks,
+                                                                 [&](const BlockAllocation& fb)
+                                                                 { return fb.offset > block.offset; }),
+                                            block);
 
         if (const auto next = std::next(it); next != m_freeBlocks.end() && it->offset + it->size == next->offset)
         {

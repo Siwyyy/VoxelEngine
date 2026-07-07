@@ -15,28 +15,27 @@ namespace voxl
         static VkVertexInputBindingDescription getBindingDescription()
         {
             return {
-                .binding = 0u,
-                .stride = sizeof(Vertex),
-                .inputRate = VK_VERTEX_INPUT_RATE_VERTEX
+                .binding   = 0u,
+                .stride    = sizeof(Vertex),
+                .inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
             };
         }
-
 
         static std::array<VkVertexInputAttributeDescription, 2> getAttributeDescriptions()
         {
             return std::array{
                 VkVertexInputAttributeDescription{
                     .location = 0u,
-                    .binding = 0u,
-                    .format = VK_FORMAT_R32G32B32_SFLOAT,
-                    .offset = static_cast<uint32_t>(offsetof(Vertex, pos))
+                    .binding  = 0u,
+                    .format   = VK_FORMAT_R32G32B32_SFLOAT,
+                    .offset   = static_cast<uint32_t>(offsetof(Vertex, pos)),
                 },
                 VkVertexInputAttributeDescription{
                     .location = 1u,
-                    .binding = 0u,
-                    .format = VK_FORMAT_R32G32B32_SFLOAT,
-                    .offset = static_cast<uint32_t>(offsetof(Vertex, color))
-                }
+                    .binding  = 0u,
+                    .format   = VK_FORMAT_R32G32B32_SFLOAT,
+                    .offset   = static_cast<uint32_t>(offsetof(Vertex, color)),
+                },
             };
         }
     };

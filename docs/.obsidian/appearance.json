@@ -2,7 +2,7 @@
   "showViewHeader": true,
   "showRibbon": true,
   "baseFontSizeAction": true,
-  "baseFontSize": 15,
+  "baseFontSize": 16,
   "enabledCssSnippets": [
     "mermaid-custom"
   ]

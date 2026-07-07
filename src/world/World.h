@@ -55,10 +55,10 @@ namespace voxl
     private:
         VulkanContext* m_vulkanContext;
 
-        std::string m_worldPath = "saves/world1/";
-        int32_t m_renderDistance    = 16;
-        float m_memoryLimitGB   = 8.0f;
-        float m_updateTimer     = 0.0f;
+        std::string m_worldPath  = "saves/world1/";
+        int32_t m_renderDistance = 16;
+        float m_memoryLimitGB    = 8.0f;
+        float m_updateTimer      = 0.0f;
 
         std::atomic<int32_t> m_playerChunkX{0};
         std::atomic<int32_t> m_playerChunkY{0};

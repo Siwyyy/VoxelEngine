@@ -26,12 +26,14 @@ namespace voxl
         std::optional<BlockAllocation> allocate(uint32_t size);
         void free(const BlockAllocation& block);
 
-        template<typename T>
+        template <typename T>
         void upload(const BlockAllocation& block, std::span<const T> data) const
         {
-            if (data.empty()) return;
+            if (data.empty())
+                return;
             const size_t bytesToCopy = data.size_bytes();
-            if (bytesToCopy > block.size) throw std::runtime_error("Upload data exceeds block size!");
+            if (bytesToCopy > block.size)
+                throw std::runtime_error("Upload data exceeds block size!");
             std::memcpy(static_cast<char*>(m_mappedData) + block.offset, data.data(), bytesToCopy);
         }
 

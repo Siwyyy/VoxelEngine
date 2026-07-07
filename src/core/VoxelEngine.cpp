@@ -3,9 +3,9 @@
 #include <filesystem>
 #include <fstream>
 
-#include <imgui/imgui.h>
 #include <imgui/backends/imgui_impl_glfw.h>
 #include <imgui/backends/imgui_impl_vulkan.h>
+#include <imgui/imgui.h>
 
 #include "Time.h"
 #include "input/GLFWInput.h"
@@ -58,7 +58,8 @@ namespace voxl
 
     void VoxelEngine::savePlayerState() const
     {
-        if (!m_world || !m_camera) return;
+        if (!m_world || !m_camera)
+            return;
         const std::string currentPath = m_world->getWorldPath();
         std::ofstream out(currentPath + "player.dat", std::ios::binary);
         if (out)
@@ -183,18 +184,17 @@ namespace voxl
                 continue;
             }
 
-            if (m_actionManager.isActionPressed(InputAction::Exit)) { glfwSetWindowShouldClose(m_window->getGLFWwindow(), GLFW_TRUE); }
+            if (m_actionManager.isActionPressed(InputAction::Exit))
+            {
+                glfwSetWindowShouldClose(m_window->getGLFWwindow(), GLFW_TRUE);
+            }
 
             const bool tabPressed = m_actionManager.isActionPressed(InputAction::ToggleCursor);
             if (tabPressed && !m_tabPressedLastFrame)
             {
                 m_cursorEnabled = !m_cursorEnabled;
-                if (m_cursorEnabled) { glfwSetInputMode(m_window->getGLFWwindow(), GLFW_CURSOR, GLFW_CURSOR_NORMAL); }
-                else
-                {
-                    glfwSetInputMode(m_window->getGLFWwindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-                    m_camera->resetMouse();
-                }
+                m_window->enableCursor(m_cursorEnabled);
+                m_camera->resetMouse();
             }
             m_tabPressedLastFrame = tabPressed;
 
@@ -212,7 +212,7 @@ namespace voxl
                 m_worldSizeUpdateTimer = 0.0f;
                 std::string pathToScan = m_world->getWorldPath();
                 m_worldSizeFuture      = std::async(std::launch::async, [pathToScan]()
-                {
+                                                    {
                     uintmax_t size = 0;
                     if (std::filesystem::exists(pathToScan))
                     {
@@ -225,16 +225,21 @@ namespace voxl
                             if (entry.is_regular_file(ec)) { size += entry.file_size(ec); }
                         }
                     }
-                    return size;
-                });
+                    return size; });
             }
 
             if (m_worldSizeFuture.valid() && m_worldSizeFuture.wait_for(std::chrono::seconds(0)) ==
-                std::future_status::ready) { m_currentWorldSize = m_worldSizeFuture.get(); }
+                                                 std::future_status::ready)
+            {
+                m_currentWorldSize = m_worldSizeFuture.get();
+            }
 
             std::string pathStr         = m_world->getWorldPath();
             std::string activeWorldName = pathStr;
-            if (pathStr.length() > 6) { activeWorldName = pathStr.substr(6, pathStr.length() - 7); }
+            if (pathStr.length() > 6)
+            {
+                activeWorldName = pathStr.substr(6, pathStr.length() - 7);
+            }
             ImGui::Text("World: %s (%.2f MB)", activeWorldName.c_str(),
                         static_cast<float>(m_currentWorldSize) / (1024.0f * 1024.0f));
             ImGui::Text("Coordinates: %.2f, %.2f, %.2f", m_camera->getPosition().x, m_camera->getPosition().y, m_camera->getPosition().z);
@@ -243,11 +248,17 @@ namespace voxl
             ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 
             int32_t currentRd = m_world->getRenderDistance();
-            int currentRdInt = currentRd;
-            if (ImGui::SliderInt("Render Distance", &currentRdInt, 2, 32)) { m_world->setRenderDistance(currentRdInt); }
+            int currentRdInt  = currentRd;
+            if (ImGui::SliderInt("Render Distance", &currentRdInt, 2, 32))
+            {
+                m_world->setRenderDistance(currentRdInt);
+            }
 
             float memLimit = m_world->getMemoryLimitGB();
-            if (ImGui::SliderFloat("RAM Limit (GB)", &memLimit, 1.0f, 64.0f)) { m_world->setMemoryLimitGB(memLimit); }
+            if (ImGui::SliderFloat("RAM Limit (GB)", &memLimit, 1.0f, 64.0f))
+            {
+                m_world->setMemoryLimitGB(memLimit);
+            }
 
             ImGui::Text("RAM Usage: %.2f GB / %.1f GB", m_world->getEstimatedMemoryUsageGB(), m_world->getMemoryLimitGB());
 
@@ -258,7 +269,10 @@ namespace voxl
             ImGui::Text("Pending Deletion (Saving): %zu", m_world->getChunksToDeleteCount());
 
             uint32_t totalIndices = 0u;
-            for (const auto& chunk: activeChunks) { totalIndices += chunk->getIndexCount(); }
+            for (const auto& chunk : activeChunks)
+            {
+                totalIndices += chunk->getIndexCount();
+            }
             const uint32_t totalVertices = (totalIndices / 6) * 4;
 
             ImGui::Text("Total Quads (Faces): %u", totalIndices / 6);
@@ -273,12 +287,15 @@ namespace voxl
             ImGui::Text("Available Worlds:");
             if (std::filesystem::exists("saves"))
             {
-                for (const auto& entry: std::filesystem::directory_iterator("saves"))
+                for (const auto& entry : std::filesystem::directory_iterator("saves"))
                 {
                     if (entry.is_directory())
                     {
                         std::string worldName = entry.path().filename().string();
-                        if (ImGui::Button(worldName.c_str())) { m_pendingWorldLoad = worldName; }
+                        if (ImGui::Button(worldName.c_str()))
+                        {
+                            m_pendingWorldLoad = worldName;
+                        }
                     }
                 }
             }
@@ -286,7 +303,10 @@ namespace voxl
 
             static std::array<char, 128> worldNameBuffer = {"new_world"};
             ImGui::InputText("New World Name", worldNameBuffer.data(), worldNameBuffer.size());
-            if (ImGui::Button("Create / Load World")) { m_pendingWorldLoad = std::string(worldNameBuffer.data()); }
+            if (ImGui::Button("Create / Load World"))
+            {
+                m_pendingWorldLoad = std::string(worldNameBuffer.data());
+            }
             ImGui::End();
 
             ImGui::SetNextWindowPos(ImVec2(10.0f, 480.0f), ImGuiCond_Once);
@@ -295,8 +315,8 @@ namespace voxl
 
             float avgCpu = std::ranges::fold_left(m_frameTimes, 0.0f, std::plus{});
             float avgGpu = std::ranges::fold_left(m_gpuFrameTimes, 0.0f, std::plus{});
-            avgCpu       /= static_cast<float>(m_frameTimes.size());
-            avgGpu       /= static_cast<float>(m_gpuFrameTimes.size());
+            avgCpu /= static_cast<float>(m_frameTimes.size());
+            avgGpu /= static_cast<float>(m_gpuFrameTimes.size());
 
             ImGui::Text("CPU Frame Time: %.2f ms", avgCpu);
             ImGui::PlotLines("##CPUGraph", m_frameTimes.data(), static_cast<int>(m_frameTimes.size()),
@@ -328,7 +348,10 @@ namespace voxl
             {
                 m_camera->update(deltaTime);
 
-                if (m_clickCooldown > 0.0f) { m_clickCooldown -= deltaTime; }
+                if (m_clickCooldown > 0.0f)
+                {
+                    m_clickCooldown -= deltaTime;
+                }
                 else
                 {
                     const bool leftClick  = m_actionManager.isActionPressed(InputAction::Interact);

@@ -25,17 +25,18 @@ namespace voxl
             return false;
         }
 
-        return std::ranges::any_of(it->second, [](const InputBinding& binding)
-        {
-            if (std::holds_alternative<KeyCode>(binding))
-            {
-                return Input::isKeyPressed(std::get<KeyCode>(binding));
-            }
-            if (std::holds_alternative<MouseCode>(binding))
-            {
-                return Input::isMouseButtonPressed(std::get<MouseCode>(binding));
-            }
-            return false;
-        });
+        return std::ranges::any_of(it->second,
+                                   [](const InputBinding& binding)
+                                   {
+                                       if (std::holds_alternative<KeyCode>(binding))
+                                       {
+                                           return Input::isKeyPressed(std::get<KeyCode>(binding));
+                                       }
+                                       if (std::holds_alternative<MouseCode>(binding))
+                                       {
+                                           return Input::isMouseButtonPressed(std::get<MouseCode>(binding));
+                                       }
+                                       return false;
+                                   });
     }
 } // namespace voxl

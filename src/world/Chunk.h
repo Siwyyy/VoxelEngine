@@ -49,7 +49,6 @@ namespace voxl
 
         void generateTerrain();
 
-
         [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
 
         void setNeighbor(int32_t direction, const std::weak_ptr<Chunk>& neighbor) { m_neighbors[direction] = neighbor; }
@@ -87,11 +86,11 @@ namespace voxl
 
         std::atomic<bool> m_isMeshing{false};
         std::atomic<bool> m_meshReady{false};
-        bool m_isDirty     = false;
-        bool m_isSaveDirty = false;
+        bool m_isDirty          = false;
+        bool m_isSaveDirty      = false;
         bool m_highPriorityMesh = false;
 
-        uint32_t m_indexCount = 0u;
+        uint32_t m_indexCount    = 0u;
         uint32_t m_newIndexCount = 0u;
 
         MegaBuffer* m_megaVertexBuffer;

@@ -67,10 +67,10 @@ namespace voxl
         X            = 88u,
         Y            = 89u,
         Z            = 90u,
-        LeftBracket  = 91u, /* [ */
-        Backslash    = 92u, /* \ */
-        RightBracket = 93u, /* ] */
-        GraveAccent  = 96u, /* ` */
+        LeftBracket  = 91u,  /* [ */
+        Backslash    = 92u,  /* \ */
+        RightBracket = 93u,  /* ] */
+        GraveAccent  = 96u,  /* ` */
         World1       = 161u, /* non-US #1 */
         World2       = 162u, /* non-US #2 */
         Escape       = 256u,

@@ -7,18 +7,27 @@
 namespace voxl
 {
     Camera::Camera(glm::vec3 startPosition, glm::vec3 startUp, float startYaw, float startPitch, const ActionManager& actionManager)
-        : m_actionManager(actionManager), m_position(startPosition), m_worldUp(startUp), m_yaw(startYaw), m_pitch(startPitch) { updateCameraVectors(); }
+        : m_actionManager(actionManager), m_position(startPosition), m_worldUp(startUp), m_yaw(startYaw), m_pitch(startPitch)
+    {
+        updateCameraVectors();
+    }
 
     void Camera::update(const float deltaTime)
     {
         // Ruch klawiaturą
         const float velocity = m_movementSpeed * deltaTime;
-        if (m_actionManager.isActionPressed(InputAction::MoveForward)) m_position += m_front * velocity;
-        if (m_actionManager.isActionPressed(InputAction::MoveBackward)) m_position -= m_front * velocity;
-        if (m_actionManager.isActionPressed(InputAction::MoveLeft)) m_position -= m_right * velocity;
-        if (m_actionManager.isActionPressed(InputAction::MoveRight)) m_position += m_right * velocity;
-        if (m_actionManager.isActionPressed(InputAction::MoveUp)) m_position += m_worldUp * velocity;
-        if (m_actionManager.isActionPressed(InputAction::MoveDown)) m_position -= m_worldUp * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveForward))
+            m_position += m_front * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveBackward))
+            m_position -= m_front * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveLeft))
+            m_position -= m_right * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveRight))
+            m_position += m_right * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveUp))
+            m_position += m_worldUp * velocity;
+        if (m_actionManager.isActionPressed(InputAction::MoveDown))
+            m_position -= m_worldUp * velocity;
 
         // Obrót myszką
         const glm::vec2 mousePos = Input::getMousePosition();
@@ -40,7 +49,7 @@ namespace voxl
         xOffset *= m_mouseSensitivity;
         yOffset *= m_mouseSensitivity;
 
-        m_yaw   += xOffset;
+        m_yaw += xOffset;
         m_pitch += yOffset;
 
         m_pitch = std::clamp(m_pitch, -89.0f, 89.0f);
@@ -48,7 +57,10 @@ namespace voxl
         updateCameraVectors();
     }
 
-    glm::mat4 Camera::getViewMatrix() const { return glm::lookAt(m_position, m_position + m_front, m_up); }
+    glm::mat4 Camera::getViewMatrix() const
+    {
+        return glm::lookAt(m_position, m_position + m_front, m_up);
+    }
 
     void Camera::updateCameraVectors()
     {

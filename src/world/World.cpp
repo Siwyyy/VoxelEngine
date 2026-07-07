@@ -66,9 +66,9 @@ namespace voxl
             }
         }
 
-        const float voxelX      = cameraPos.x / 0.05f;
-        const float voxelY      = cameraPos.y / 0.05f;
-        const float voxelZ      = cameraPos.z / 0.05f;
+        const float voxelX          = cameraPos.x / 0.05f;
+        const float voxelY          = cameraPos.y / 0.05f;
+        const float voxelZ          = cameraPos.z / 0.05f;
         const int32_t currentChunkX = static_cast<int32_t>(std::floor(voxelX / Chunk::CHUNK_SIZE));
         const int32_t currentChunkY = static_cast<int32_t>(std::floor(voxelY / Chunk::CHUNK_SIZE));
         const int32_t currentChunkZ = static_cast<int32_t>(std::floor(voxelZ / Chunk::CHUNK_SIZE));
@@ -148,14 +148,14 @@ namespace voxl
                     {
                         auto checkDistance = [this, &coord]()
                         {
-                            const int32_t px      = m_playerChunkX.load();
-                            const int32_t py      = m_playerChunkY.load();
-                            const int32_t pz      = m_playerChunkZ.load();
-                            const int32_t r       = m_atomicRenderDistance.load();
-                            const int32_t dx      = coord.x - px;
-                            const int32_t dy      = coord.y - py;
-                            const int32_t dz      = coord.z - pz;
-                            const int32_t r2      = (r + 2) * (r + 2);
+                            const int32_t px  = m_playerChunkX.load();
+                            const int32_t py  = m_playerChunkY.load();
+                            const int32_t pz  = m_playerChunkZ.load();
+                            const int32_t r   = m_atomicRenderDistance.load();
+                            const int32_t dx  = coord.x - px;
+                            const int32_t dy  = coord.y - py;
+                            const int32_t dz  = coord.z - pz;
+                            const int32_t r2  = (r + 2) * (r + 2);
                             const bool inCylX = (dy * dy + dz * dz <= r2);
                             const bool inCylZ = (dx * dx + dy * dy <= r2);
                             return !(inCylX && inCylZ);
@@ -179,10 +179,10 @@ namespace voxl
 
             for (auto it = m_chunkMap.begin(); it != m_chunkMap.end();)
             {
-                const int32_t dx      = it->first.x - currentChunkX;
-                const int32_t dy      = it->first.y - currentChunkY;
-                const int32_t dz      = it->first.z - currentChunkZ;
-                const int32_t r2      = (m_renderDistance + 2) * (m_renderDistance + 2);
+                const int32_t dx  = it->first.x - currentChunkX;
+                const int32_t dy  = it->first.y - currentChunkY;
+                const int32_t dz  = it->first.z - currentChunkZ;
+                const int32_t r2  = (m_renderDistance + 2) * (m_renderDistance + 2);
                 const bool inCylX = (dy * dy + dz * dz <= r2);
                 const bool inCylZ = (dx * dx + dy * dy <= r2);
                 if (!(inCylX && inCylZ))

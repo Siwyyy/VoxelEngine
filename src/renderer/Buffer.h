@@ -7,8 +7,7 @@ namespace voxl
     class Buffer
     {
     public:
-        Buffer(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage,
-               VmaMemoryUsage memoryUsage);
+        Buffer(VmaAllocator allocator, VkDeviceSize size, VkBufferUsageFlags usage, VmaMemoryUsage memoryUsage);
         ~Buffer();
 
         Buffer(const Buffer&)            = delete;

@@ -59,3 +59,224 @@ Stopniowe wprowadzanie nowoczesnych standardów języka w celu poprawy bezpiecze
 - [x] **Potoki `std::ranges` w generowaniu komend rysowania**: Zastąpienie tradycyjnej pętli generującej komendy pośrednie rysowania (`VkDrawIndexedIndirectCommand`) w `VulkanContext::drawFrame` potokiem z `std::views::filter` i `std::views::transform`, kopiującym dane bezpośrednio do zmapowanej pamięci za pomocą `std::ranges::copy`.
 - [x] **Monadyczny `std::optional` w alokacji**: Zmiana typu zwracanego przez `MegaBuffer::allocate` na `std::optional<BlockAllocation>` i wykorzystanie operacji łańcuchowych takich jak `and_then` lub `or_else`.
 - [x] **Optymalizacja `std::vector` na `std::array` w Vertex**: Zmiana typu zwracanego z `Vertex::getAttributeDescriptions()` na `std::array<VkVertexInputAttributeDescription, 2>`, eliminująca dynamiczną alokację wektora.
+
+## 🏗️ 6. Architektura RHI (Render Hardware Interface)
+Przebudowa obecnego, monolitycznego renderera (`VulkanContext`) na nowoczesną, w pełni modularną warstwę abstrakcji GPU (RHI). Architektura projektowana jest pod ekstremalne wymagania silników wokselowych (Bindless, GPU-Driven Culling, wielowątkowość).
+
+### 📋 Etapy wdrożenia nowej architektury
+- [x] **Faza 1: Typy bazowe i wirtualizacja zasobów**: Wprowadzenie struktury błędów `Result`, bezpiecznych uchwytów (Strongly Typed Handles z problemem ABA) oraz wirtualnych stert pamięci (Memory Heaps). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_1_base_types.md)**
+- [x] **Faza 2: Hierarchia Command List i WSI**: Wdrożenie bezpiecznych kolejek sprzętowych (`ITransfer`, `ICompute`, `IGraphics`) oraz obsługi cyklu życia Swapchaina z uwzględnieniem statusów błędów (`Occluded`, `OutOfDate`). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_2_command_lists_wsi.md)**
+- [x] **Faza 3: Hardware Synchronization**: Zastąpienie starych semaforów binarnych nowoczesnymi `Timeline Semaphores` oraz wdrożenie przesyłania pamięci między kolejkami (Queue Ownership Transfers). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_3_sync.md)**
+- [x] **Faza 4: Render Graph i PSOs**: Implementacja kompilacji asynchronicznych potoków (`FuturePipelineHandle`) oraz wdrożenie zautomatyzowanego Grafu Renderowania (`compile` & `execute`). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_4_render_graph.md)**
+- [x] **Faza 5: GPU-Driven Rendering i Bindless**: Przejście na `drawIndexedIndirectCount` pod Compute Culling na GPU oraz wdrożenie globalnej sterty deskryptorów (Bindless). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_5_gpu_driven.md)**
+- [x] **Faza 6: Voxel Global Illumination (Ray Tracing)**: Implementacja `IRayTracingCommandList` do budowy struktur akceleracyjnych i strzelania promieniami dla fotorealistycznego oświetlenia wokseli. 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_6_ray_tracing.md)**
+
+### 📐 Ostateczny Schemat Architektoniczny
+Poniższy diagram prezentuje docelowy układ klas (Master Plan), do którego dążymy w ramach wyżej wymienionych faz refaktoryzacji.
+
+🔗 **[Pełny i szczegółowy plan wdrożenia (Implementation Plan)](file:///C:/Users/mikos/.gemini/antigravity/brain/bbb72c3a-947e-4d71-9549-92662d1af333/implementation_plan.md)**
+
+```mermaid
+classDiagram
+    %% --- Podstawy Typów i Swapchain Status ---
+    class Result~T~ {
+        <<struct>>
+        +T value
+        +RHIError error
+    }
+    
+    class SwapchainStatus {
+        <<enum>>
+        Optimal
+        Suboptimal
+        OutOfDate
+        Occluded
+    }
+
+    class PhysicalAdapterInfo {
+        <<struct>>
+        +string name
+        +uint32_t deviceMask
+    }
+
+    class DeviceLimits {
+        <<struct>>
+        +uint32_t minUniformBufferOffsetAlignment
+        +uint32_t minStorageBufferOffsetAlignment
+    }
+
+    %% --- Silnie typowane uchwyty ---
+    class StronglyTypedHandles {
+        <<struct>>
+        +BufferHandle
+        +TextureHandle
+        +MemoryHeapHandle
+        +SwapchainHandle
+        +FuturePipelineHandle
+        +TimelineSemaphoreHandle
+        +AccelerationStructureHandle
+    }
+
+    %% --- Główne Interfejsy RHI ---
+    class IRHI {
+        <<interface>>
+        +init() void
+        +shutdown() void
+        +waitIdle() void
+        
+        %% Explicit Multi-GPU (mGPU)
+        +enumerateAdapters() PhysicalAdapterInfo[]
+        +createDevice(PhysicalAdapterInfo[]) IDevice*
+        
+        %% Swapchain & WSI
+        +createSwapchain(windowHandle) Result~SwapchainHandle~
+        +resizeSwapchain(SwapchainHandle, width, height) void
+        
+        %% Ramka i Bezpieczne Przerywanie (Occlusion/Minimization)
+        +beginFrame() FrameSyncInfo
+        +getBackbuffer(SwapchainHandle) Result~TextureHandle, SwapchainStatus~
+        +endFrame() void
+        +present(SwapchainHandle, TimelineSemaphoreHandle wait, uint64_t waitVal, uint32_t imageIndex) Result~void, SwapchainStatus~
+        
+        +loadPipelineCache(void* data, size) void
+    }
+
+    class IDevice {
+        <<interface>>
+        +getDeviceLimits() DeviceLimits
+        
+        %% Memory & Aliasing (NodeMask dla mGPU)
+        +allocateMemoryHeap(size, memoryType, nodeMask) Result~MemoryHeapHandle~
+        +mapHeap(MemoryHeapHandle) void*
+        +unmapHeap(MemoryHeapHandle) void
+        +createPlacedBuffer(BufferDesc, MemoryHeapHandle, offset) Result~BufferHandle~
+        +createPlacedTexture(TextureDesc, MemoryHeapHandle, offset) Result~TextureHandle~
+        
+        %% Ray Tracing (Voxel Global Illumination)
+        +createAccelerationStructure(ASDesc) Result~AccelerationStructureHandle~
+        
+        %% Async Pipelines
+        +createGraphicsPipelineAsync(GraphicsDesc) FuturePipelineHandle
+        +createRayTracingPipelineAsync(RTDesc) FuturePipelineHandle
+        +resolvePipeline(FuturePipelineHandle) Result~PipelineHandle~
+        
+        %% Global Bindless
+        +initGlobalBindlessHeap(maxDescriptors) void
+        
+        %% Synchronizacja (Timeline)
+        +createTimelineSemaphore(initialValue) TimelineSemaphoreHandle
+        +waitTimelineSemaphore(TimelineSemaphoreHandle, value, timeout) void
+        +signalTimelineSemaphore(TimelineSemaphoreHandle, value) void
+        
+        %% Commands
+        +getGraphicsCommandList() IGraphicsCommandList*
+        +getComputeCommandList() IComputeCommandList*
+        +getTransferCommandList() ITransferCommandList*
+        +getRayTracingCommandList() IRayTracingCommandList*
+        +submitCommandLists(QueueType, ICommandList**, count, waitSem, waitVal, signalSem, signalVal) void
+    }
+
+    %% --- Render Graph ---
+    class RenderGraph {
+        +createTransientTexture(TextureDesc) TextureHandle
+        +addPass(PassName, callback)
+        +compile() void
+        +execute(IDevice*, FrameContext) void
+    }
+
+    %% --- Command Lists ---
+    class ICommandList {
+        <<interface>>
+        +begin() void
+        +end() void
+        +queueOwnershipTransfer(ResourceHandle, QueueType src, QueueType dst) void
+        
+        %% Diagnostyka Crashy (Aftermath / Radeon GPU Detective)
+        +insertBreadcrumb(string markerName) void
+    }
+    
+    class ITransferCommandList {
+        <<interface>>
+        +copyBuffer(BufferHandle src, dst, size) void
+    }
+    
+    class IComputeCommandList {
+        <<interface>>
+        +bindGlobalDescriptorHeap() void
+        +pushConstants(...) void
+        +dispatchCompute(groupX, groupY, groupZ) void
+        +dispatchComputeIndirect(BufferHandle argsBuffer, offset) void
+    }
+
+    class IRayTracingCommandList {
+        <<interface>>
+        %% Dedykowana podklasa pod budowe struktur i strzelanie promieniami
+        +buildAccelerationStructure(ASDesc, ScratchBufferHandle) void
+        +traceRays(width, height, depth, ShaderBindingTable) void
+    }
+    
+    class IGraphicsCommandList {
+        <<interface>>
+        +beginRendering(...) void
+        +endRendering() void
+        +setViewport(...) void
+        +setScissor(...) void
+        +drawIndexedIndirectCount(...) void
+    }
+
+    %% --- Implementacja Vulkan (Ukryta wewnątrz modułu RHI) ---
+
+    class VulkanDevice {
+        -VkDevice m_device
+        -VmaAllocator m_allocator
+        -DeletionQueue m_deletionQueues[MAX_FRAMES]
+        -ThreadLocalPools m_threadPools
+        +getGraphicsCommandList() IGraphicsCommandList*
+    }
+
+    class VulkanRHI {
+        -VkInstance m_instance
+        -vector~PhysicalAdapterInfo~ m_adapters
+        +getDevice() IDevice*
+        +beginFrame() FrameSyncInfo
+    }
+
+    class VulkanCommandList {
+        -VkCommandBuffer m_cmd
+        +begin() void
+        +end() void
+        +drawIndexedIndirectCount(...) void
+        +dispatchCompute(...) void
+    }
+
+    %% --- Kod Wysokiego Poziomu (Logika Silnika) ---
+
+    class WorldRenderer {
+        -IDevice* m_device
+        -BufferHandle m_megaVertexBuffer
+        -BufferHandle m_indirectDrawBuffer
+        -BufferHandle m_lightDataDynamic
+        -PipelineHandle m_cullingComputePipeline
+        +init(IDevice* device)
+        +dispatchGPUCulling(IComputeCommandList* cmd)
+        +render(IGraphicsCommandList* cmd)
+    }
+
+    %% --- Relacje ---
+    ICommandList <|-- ITransferCommandList
+    ITransferCommandList <|-- IComputeCommandList
+    IComputeCommandList <|-- IGraphicsCommandList
+    IComputeCommandList <|-- IRayTracingCommandList
+
+    IRHI <|-- VulkanRHI : implementuje
+    IDevice <|-- VulkanDevice : implementuje
+    IGraphicsCommandList <|-- VulkanCommandList : implementuje
+    IRayTracingCommandList <|-- VulkanCommandList : implementuje
+
+    IRHI --> IDevice : weryfikuje mGPU
+    IDevice --> ICommandList : tworzy specjalizowane listy
+    RenderGraph --> IDevice : odpytuje limity i bariery
+    
+    WorldRenderer --> IDevice : alokuje VRAM
+    WorldRenderer --> RenderGraph : dodaje passy renderowania
+```

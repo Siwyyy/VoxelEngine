@@ -125,8 +125,7 @@ namespace voxl
         void createCommandBuffers();
         void createSyncObjects();
         void createQueryPool();
-        void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, const glm::mat4& viewMatrix,
-                                 const std::vector<Chunk*>& chunks);
+        void recordCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex, const glm::mat4& viewMatrix, const std::vector<Chunk*>& chunks);
 
         [[nodiscard]] bool isDeviceSuitable(VkPhysicalDevice device) const;
         [[nodiscard]] static bool checkDeviceExtensionSupport(VkPhysicalDevice device);
@@ -138,10 +137,8 @@ namespace voxl
         [[nodiscard]] VkFormat findDepthFormat() const;
 
         [[nodiscard]] SwapChainSupportDetails querySwapChainSupport(VkPhysicalDevice device) const;
-        [[nodiscard]] static VkSurfaceFormatKHR chooseSwapSurfaceFormat(
-            const std::vector<VkSurfaceFormatKHR>& availableFormats);
-        [[nodiscard]] static VkPresentModeKHR chooseSwapPresentMode(
-            const std::vector<VkPresentModeKHR>& availablePresentModes);
+        [[nodiscard]] static VkSurfaceFormatKHR chooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR>& availableFormats);
+        [[nodiscard]] static VkPresentModeKHR chooseSwapPresentMode(const std::vector<VkPresentModeKHR>& availablePresentModes);
         [[nodiscard]] static VkExtent2D chooseSwapExtent(const VkSurfaceCapabilitiesKHR& capabilities, GLFWwindow* window);
 
         [[nodiscard]] static bool checkValidationLayerSupport();

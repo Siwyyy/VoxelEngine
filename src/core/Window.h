@@ -21,6 +21,8 @@ namespace voxl
 
         [[nodiscard]] GLFWwindow* getGLFWwindow() const { return m_window; }
 
+        void enableCursor(bool enable) const;
+
     private:
         void initWindow();
 
