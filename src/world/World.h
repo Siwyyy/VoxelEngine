@@ -29,6 +29,9 @@ namespace voxl
         void update(const glm::vec3& cameraPos, const glm::vec3& cameraFront, float deltaTime);
         void processPlayerInteraction(const glm::vec3& cameraPos, const glm::vec3& cameraFront, bool leftClick, bool rightClick);
 
+        void saveWorld();
+        void loadWorld();
+
         void changeWorld(const std::string& newPath);
         [[nodiscard]] const std::string& getWorldPath() const { return m_worldPath; }
 
@@ -89,8 +92,7 @@ namespace voxl
         std::mutex m_deletionMutex;
         uint64_t m_frameCount = 0;
 
-        std::unique_ptr<ThreadPool> m_generationThreadPool;
-        std::unique_ptr<ThreadPool> m_meshingThreadPool;
+        std::unique_ptr<ThreadPool> m_threadPool;
         std::unordered_map<ChunkCoord, std::future<std::shared_ptr<Chunk>>, ChunkCoordHash> m_chunkFutures;
 
         void linkNeighbors(const ChunkCoord& coord);

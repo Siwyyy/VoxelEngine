@@ -336,7 +336,7 @@ namespace voxl
                     if (leftClick || rightClick)
                     {
                         m_world->processPlayerInteraction(m_camera->getPosition(), m_camera->getFront(), leftClick, rightClick);
-                        m_clickCooldown = 0.2f;
+                        m_clickCooldown = 0.05f;
                     }
                 }
             }

@@ -189,7 +189,7 @@ namespace voxl
                             glm::vec3 v4(x[0] + dv[0], x[1] + dv[1], x[2] + dv[2]);
                             v4[d] += 1.0f;
 
-                            glm::vec3 offset = m_position - glm::vec3(0.5f);
+                            glm::vec3 offset = m_position;
                             v1               += offset;
                             v2               += offset;
                             v3               += offset;
