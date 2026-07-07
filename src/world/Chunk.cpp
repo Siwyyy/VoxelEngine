@@ -331,19 +331,44 @@ namespace voxl
             return span[x, y, z];
         }
 
-        const float globalX = m_position.x + static_cast<float>(x);
-        const int globalY   = static_cast<int>(std::round(m_position.y)) + y;
-        const float globalZ = m_position.z + static_cast<float>(z);
+        if (x < 0)
+        {
+            if (const auto neighbor = m_neighbors[0].lock())
+                return neighbor->getBlock(CHUNK_SIZE - 1, y, z);
+            return BlockType::Air;
+        }
+        if (x >= CHUNK_SIZE)
+        {
+            if (const auto neighbor = m_neighbors[1].lock())
+                return neighbor->getBlock(0, y, z);
+            return BlockType::Air;
+        }
+        if (y < 0)
+        {
+            if (const auto neighbor = m_neighbors[2].lock())
+                return neighbor->getBlock(x, CHUNK_SIZE - 1, z);
+            return BlockType::Air;
+        }
+        if (y >= CHUNK_SIZE)
+        {
+            if (const auto neighbor = m_neighbors[3].lock())
+                return neighbor->getBlock(x, 0, z);
+            return BlockType::Air;
+        }
+        if (z < 0)
+        {
+            if (const auto neighbor = m_neighbors[4].lock())
+                return neighbor->getBlock(x, y, CHUNK_SIZE - 1);
+            return BlockType::Air;
+        }
+        if (z >= CHUNK_SIZE)
+        {
+            if (const auto neighbor = m_neighbors[5].lock())
+                return neighbor->getBlock(x, y, 0);
+            return BlockType::Air;
+        }
 
-        if (globalY < 0) return BlockType::Stone;
-
-        const float noiseValue  = m_noise.GetNoise(globalX, globalZ);
-        const int terrainHeight = static_cast<int>((noiseValue + 1.0f) * 0.5f * 60.0f) + 15;
-
-        if (globalY >= terrainHeight) return BlockType::Air;
-        if (globalY == terrainHeight - 1) return BlockType::Grass;
-        if (globalY >= terrainHeight - 4) return BlockType::Dirt;
-        return BlockType::Stone;
+        return BlockType::Air;
     }
 
     bool Chunk::save(const std::string& filepath)
