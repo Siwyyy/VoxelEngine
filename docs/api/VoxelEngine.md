@@ -61,7 +61,7 @@ namespace voxl
 ## 🔑 Kluczowe Metody i Ich Rola
 
 ### 1. `void run()`
-Główny punkt startowy silnika wywoływany w funkcji `main()`. Inicjalizuje punkty czasowe za pomocą `[[api/Time|Time]]::init()`, uruchamia sekwencyjnie inicjalizację Vulkan (`initVulkan`), pętlę klatki (`mainLoop`), a po zakończeniu sprząta zasoby (`cleanup`).
+Główny punkt startowy silnika wywoływany w funkcji `main()`. Inicjalizuje punkty czasowe za pomocą [[api/Time|Time]]`::init()`, uruchamia sekwencyjnie inicjalizację Vulkan (`initVulkan`), pętlę klatki (`mainLoop`), a po zakończeniu sprząta zasoby (`cleanup`).
 
 ### 2. `void mainLoop()`
 Pętla gry działająca w każdej klatce. Do jej zadań należy:

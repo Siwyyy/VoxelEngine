@@ -6,5 +6,5 @@
   "defaultViewMode": "preview",
   "showLineNumber": true,
   "readableLineLength": true,
-  "strictLineBreaks": false
+  "strictLineBreaks": true
 }

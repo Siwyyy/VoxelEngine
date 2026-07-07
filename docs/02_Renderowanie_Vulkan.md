@@ -84,14 +84,85 @@ gantt
 * **Prealokacja**: W [[api/VulkanContext|VulkanContext]] inicjalizowane są dwa duże mega-bufory przy użyciu biblioteki **Vulkan Memory Allocator (VMA)**:
   * `m_megaVertexBuffer` (`VK_BUFFER_USAGE_VERTEX_BUFFER_BIT`)
   * `m_megaIndexBuffer` (`VK_BUFFER_USAGE_INDEX_BUFFER_BIT`)
-* **Custom Allocator**: Klasa [[api/MegaBuffer|MegaBuffer]] zarządza wolną przestrzenią za pomocą listy struktur `FreeBlock` (przechowujących offset i rozmiar).
+* **Custom Allocator**: Klasa [[api/MegaBuffer|MegaBuffer]] zarządza wolną przestrzenią za pomocą listy struktur `BlockAllocation` (przechowujących offset i rozmiar).
 * **Alokacja**: Gdy [[api/Chunk|chunk]] przebudowuje swoją siatkę (mesh), prosi o przydzielenie wolnego obszaru:
   ```cpp
-  BlockAllocation allocate(uint32_t size);
+  std::optional<BlockAllocation> allocate(uint32_t size);
   ```
-  Zwracana jest struktura `BlockAllocation` posiadająca przesunięcie (`offset`) oraz status walidacji.
-* **Uwalnianie pamięci**: Gdy [[api/Chunk|chunk]] jest usuwany lub regenerowany, wywoływana jest funkcja `free(BlockAllocation)`. Sąsiednie wolne bloki są ze sobą scalane w celu zapobiegania fragmentacji.
-* **Przesyłanie danych**: Funkcja `upload()` wykonuje bezpośrednią operację kopiowania danych wierzchołków do pamięci host-visible zmapowanego bufora.
+  Zwracany jest obiekt `std::optional<BlockAllocation>` posiadający przesunięcie (`offset`) oraz rozmiar alokacji (lub `std::nullopt` w przypadku braku pamięci).
+* **Uwalnianie pamięci**: Gdy [[api/Chunk|chunk]] jest usuwany lub regenerowany, wywoływana jest funkcja `free(BlockAllocation)`.
+* **Przesyłanie danych**: Funkcja szablonowa `upload()` przyjmuje bezpieczny obiekt typu `std::span<const T>` i wykonuje bezpośrednią operację kopiowania danych wierzchołków do pamięci host-visible zmapowanego bufora.
+
+---
+
+### Cykl Życia MegaBuffera i Chunków
+
+Poniższy diagram przedstawia szczegółowy proces żądania pamięci, przesyłu danych do karty graficznej (VRAM) oraz zjawisko defragmentacji pamięci (Coalescing), które zachodzi podczas niszczenia chunka.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    
+    actor Silnik
+    participant C as Chunk (CPU)
+    participant MB as MegaBuffer (CPU)
+    participant RAM as m_freeBlocks (Lista w RAM)
+    participant VRAM as GPU (m_mappedData)
+
+    Note over Silnik,VRAM: FAZA 1: INICJALIZACJA CHUNKA
+    Silnik->>C: buildMesh()
+    C->>C: Wygenerowanie wektorów (vertices, indices)
+
+    Note over Silnik,VRAM: FAZA 2: ALOKACJA (Szukanie dziury)
+    C->>MB: allocate(size)
+    MB->>RAM: Lock Mutex
+    MB->>RAM: Szukaj iteratorem luki (First-Fit)
+    
+    alt Rozmiar Luki > Żądany Rozmiar
+        RAM-->>MB: Zwraca większy blok
+        MB->>RAM: Odgryza kawałek, przesuwa offset (Zmniejsza Lukę)
+    else Rozmiar Luki == Żądany Rozmiar
+        RAM-->>MB: Zwraca idealny blok
+        MB->>RAM: Usuwa całkowicie Lukę z listy (erase)
+    else Brak Miejsca (Out of Memory)
+        RAM-->>MB: Brak odpowiedniego bloku
+        MB-->>C: Zwraca pusty std::nullopt
+    end
+    
+    MB-->>C: Zwraca std::optional<BlockAllocation>
+    
+    Note over Silnik,VRAM: FAZA 3: PRZESYŁ DANYCH (Upload)
+    C->>C: Sprawdza z .and_then(), czy alokacja udana
+    C->>MB: upload(alloc, std::span<const Vertex>)
+    MB->>VRAM: std::memcpy(m_mappedData + offset, span.data())
+    Note right of VRAM: Surowe bajty lecą szyną PCIe<br/>do pamięci karty graficznej!
+    
+    Note over Silnik,VRAM: FAZA 4: PREZENTACJA
+    Silnik->>VRAM: Rysuj wierzchołki! (vkCmdDrawIndexedIndirect)
+    Note right of VRAM: GPU rysuje prosto ze swojej pamięci
+    
+    Note over Silnik,VRAM: FAZA 5: ŚMIERĆ CHUNKA (Dealokacja)
+    Silnik->>C: ~Chunk() (Destruktor)
+    C->>MB: free(BlockAllocation)
+    
+    Note over MB,RAM: FAZA 6: SCALANIE W CZASIE STAŁYM (Coalescing)
+    MB->>RAM: Wyszukaj pozycję (std::ranges::find_if) (O(N))
+    MB->>RAM: Wstaw na pozycję (insert) (O(1))
+    MB->>RAM: Sprawdź i scal z następnym sąsiadem (std::next) (O(1))
+    MB->>RAM: Sprawdź i scal z poprzednim sąsiadem (std::prev) (O(1))
+```
+
+#### Szczegółowa Analiza Scenariuszy (Faza 2 i 6)
+
+> [!NOTE]
+> Zauważ, że w Fazie 2 szukamy luki na zasadzie **First-Fit**. Oznacza to, że silnik bierze *pierwszą* z brzegu lukę, która jest wystarczająco duża, i zadowala się nią. Gwarantuje to najszybszy możliwy czas znalezienia wolnego miejsca (aby zminimalizować spadki klatek podczas lotu w świecie gry).
+
+> [!TIP]
+> Z kolei faza 6 (Defragmentacja w locie) to tzw. **Coalescing** wykonywany w zoptymalizowany sposób. Wyobraź sobie, że miałeś ogromną lukę, do której weszły 3 chunki. Teraz te 3 chunki gracz niszczy.
+> 1. Blok A jest zwolniony.
+> 2. Blok C jest zwolniony.
+> Mamy dwie dziury. Gdy zniszczony zostaje Blok B (pomiędzy nimi), metoda `free()` najpierw wstawia go w odpowiednie miejsce w posortowanej liście ($O(N)$), po czym natychmiastowo w czasie stałym $O(1)$ skleja A, B i C w jedną ogromną, zintegrowaną i ciągłą wolną przestrzeń. Dzięki temu Twój MegaBuffer nigdy nie przypomina szwajcarskiego sera, którego dziury są zbyt małe, by pomieścić nowy, duży chunk.
+
 
 ---
 
