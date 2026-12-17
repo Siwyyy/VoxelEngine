@@ -21,7 +21,7 @@ namespace voxl
         m_input  = std::make_unique<GLFWInput>(m_window->getGLFWwindow());
         m_camera = std::make_unique<Camera>(glm::vec3(1.6f, 1.5f, 5.0f), glm::vec3(0.0f, 1.0f, 0.0f), -90.0f, -15.0f, m_actionManager);
 
-        glfwSetInputMode(m_window->getGLFWwindow(), GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        m_window->enableCursor(m_cursorEnabled);
 
         m_actionManager.bindAction(InputAction::MoveForward, KeyCode::W);
         m_actionManager.bindAction(InputAction::MoveBackward, KeyCode::S);
@@ -197,6 +197,16 @@ namespace voxl
                 m_camera->resetMouse();
             }
             m_tabPressedLastFrame = tabPressed;
+
+            ImGuiIO& io = ImGui::GetIO();
+            if (m_cursorEnabled)
+            {
+                io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+            }
+            else
+            {
+                io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+            }
 
             ImGui_ImplVulkan_NewFrame();
             ImGui_ImplGlfw_NewFrame();
