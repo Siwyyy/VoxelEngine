@@ -1,0 +1,86 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+// Tightly packed 24-byte AABB matching VkAabbPositionsKHR / C++ VoxelAABB
+struct VoxelAABB {
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+};
+
+layout(std430, set = 0, binding = 3) readonly buffer VoxelAABBBuffer {
+    VoxelAABB aabbs[];
+} voxelAABBs;
+
+hitAttributeEXT vec3 hitNormal;
+
+void main() {
+    VoxelAABB box = voxelAABBs.aabbs[gl_PrimitiveID];
+    vec3 boxMin = vec3(box.minX, box.minY, box.minZ);
+    vec3 boxMax = vec3(box.maxX, box.maxY, box.maxZ);
+
+    vec3 rayOrigin = gl_ObjectRayOriginEXT;
+    vec3 rayDir = gl_ObjectRayDirectionEXT;
+
+    float tNear = -1e30;
+    float tFar = 1e30;
+    int hitAxis = -1;
+    float hitSign = 1.0;
+
+    for (int i = 0; i < 3; ++i) {
+        float dirComp = rayDir[i];
+        float origComp = rayOrigin[i];
+        float minComp = boxMin[i];
+        float maxComp = boxMax[i];
+
+        if (abs(dirComp) < 1e-8) {
+            if (origComp < minComp || origComp > maxComp) {
+                return;
+            }
+        } else {
+            float invD = 1.0 / dirComp;
+            float t0 = (minComp - origComp) * invD;
+            float t1 = (maxComp - origComp) * invD;
+            float enterSign = -1.0;
+
+            if (t0 > t1) {
+                float tmp = t0;
+                t0 = t1;
+                t1 = tmp;
+                enterSign = 1.0;
+            }
+
+            if (t0 > tNear) {
+                tNear = t0;
+                hitAxis = i;
+                hitSign = enterSign;
+            }
+            tFar = min(tFar, t1);
+
+            if (tNear > tFar) {
+                return;
+            }
+        }
+    }
+
+    if (tNear >= gl_RayTminEXT && tNear <= gl_RayTmaxEXT) {
+        vec3 n = vec3(0.0);
+        if (hitAxis == 0) {
+            n.x = hitSign;
+        } else if (hitAxis == 1) {
+            n.y = hitSign;
+        } else if (hitAxis == 2) {
+            n.z = hitSign;
+        } else {
+            n = -normalize(rayDir);
+        }
+        hitNormal = n;
+        reportIntersectionEXT(tNear, 0u);
+    } else if (tFar >= gl_RayTminEXT && tFar <= gl_RayTmaxEXT) {
+        hitNormal = -normalize(rayDir);
+        reportIntersectionEXT(tFar, 0u);
+    }
+}

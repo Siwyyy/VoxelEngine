@@ -1,0 +1,117 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+/*
+ * Voxel GI Ray Tracing - Ray Generation Shader
+ *
+ * Descriptor Set Layout (set = 0):
+ *   binding 0 : accelerationStructureEXT topLevelAS     (rgen)
+ *   binding 1 : image2D (rgba16f)          giOutputImage  (rgen)
+ *   binding 2 : RayTracingParamsUBO        ubo            (rgen, rmiss, rchit)
+ *   binding 3 : readonly SSBO VoxelAABB[]  voxelAABBs     (rint) - 24-byte stride matching VkAabbPositionsKHR
+ */
+
+struct RayPayload {
+    vec3 radiance;
+    vec3 normal;
+    float hitDistance;
+    uint depth;
+};
+
+struct VoxelAABB {
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+};
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1, rgba16f) uniform image2D giOutputImage;
+
+layout(set = 0, binding = 2) uniform RayTracingParamsUBO {
+    mat4 invView;
+    mat4 invProj;
+    vec4 cameraPos;
+    vec4 sunDirection;
+    vec4 skyColor;
+    uint frameIndex;
+    uint padding0;
+    uint padding1;
+    uint padding2;
+} ubo;
+
+layout(location = 0) rayPayloadEXT RayPayload payload;
+
+void main() {
+    const vec2 pixelCenter = vec2(gl_LaunchIDEXT.xy) + vec2(0.5);
+    const vec2 inUV = pixelCenter / vec2(gl_LaunchSizeEXT.xy);
+    const vec2 ndc = inUV * 2.0 - 1.0;
+
+    vec4 origin = ubo.invView * vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 target = ubo.invProj * vec4(ndc.x, ndc.y, 1.0, 1.0);
+    vec4 direction = ubo.invView * vec4(normalize(target.xyz / target.w), 0.0);
+    vec3 rayDir = normalize(direction.xyz);
+
+    const float tMin = 0.001;
+    const float tMax = 1000.0;
+
+    payload.radiance = vec3(0.0);
+    payload.normal = vec3(0.0);
+    payload.hitDistance = -1.0;
+    payload.depth = 0u;
+
+    traceRayEXT(
+        topLevelAS,
+        gl_RayFlagsOpaqueEXT,
+        0xFFu,
+        0u,
+        0u,
+        0u,
+        origin.xyz,
+        tMin,
+        rayDir,
+        tMax,
+        0
+    );
+
+    vec3 finalColor = payload.radiance;
+
+    // Secondary shadow / sky GI ray (recursion depth <= 2)
+    if (payload.hitDistance > 0.0 && payload.depth < 1u) {
+        vec3 primaryRadiance = payload.radiance;
+        vec3 hitNormal = normalize(payload.normal);
+        vec3 hitPos = origin.xyz + rayDir * payload.hitDistance;
+        vec3 sunDir = normalize(ubo.sunDirection.xyz);
+
+        payload.radiance = vec3(0.0);
+        payload.normal = vec3(0.0);
+        payload.hitDistance = -1.0;
+        payload.depth = 1u;
+
+        traceRayEXT(
+            topLevelAS,
+            gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+            0xFFu,
+            0u,
+            0u,
+            0u,
+            hitPos + hitNormal * 0.002,
+            tMin,
+            sunDir,
+            tMax,
+            0
+        );
+
+        // If the shadow ray hit geometry, attenuate direct sun and keep sky GI ambient
+        if (payload.hitDistance >= 0.0) {
+            vec3 skyGI = ubo.skyColor.rgb * (0.30 + 0.25 * max(hitNormal.y, 0.0));
+            finalColor = mix(primaryRadiance * 0.25, skyGI, 0.5);
+        } else {
+            finalColor = primaryRadiance;
+        }
+    }
+
+    imageStore(giOutputImage, ivec2(gl_LaunchIDEXT.xy), vec4(finalColor, 1.0));
+}

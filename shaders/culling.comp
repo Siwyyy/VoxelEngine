@@ -1,0 +1,82 @@
+#version 460
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+const uint CULL_FLAG_DISABLE_FRUSTUM = 1u << 0u;
+
+struct ChunkCullData {
+    vec4 aabbMin; // xyz = world-space AABB min, w = optional flags/unused
+    vec4 aabbMax; // xyz = world-space AABB max, w = optional bounding radius
+};
+
+struct DrawCommand {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+// Binding 0: Readonly SSBO of per-chunk AABB culling data
+layout(set = 0, binding = 0, std430) readonly buffer ChunkCullBuffer {
+    ChunkCullData chunks[];
+};
+
+// Binding 1: Readonly SSBO of incoming VkDrawIndexedIndirectCommand entries
+layout(set = 0, binding = 1, std430) readonly buffer IndirectDrawsIn {
+    DrawCommand incomingDraws[];
+};
+
+// Binding 2: Writeonly SSBO of compacted visible VkDrawIndexedIndirectCommand entries
+layout(set = 0, binding = 2, std430) writeonly buffer IndirectDrawsOut {
+    DrawCommand outgoingDraws[];
+};
+
+// Binding 3: Read/write SSBO containing the visible draw count for vkCmdDrawIndexedIndirectCount
+// Must be zeroed (e.g. via vkCmdFillBuffer) before dispatching this shader.
+layout(set = 0, binding = 3, std430) buffer DrawCountBuffer {
+    uint drawCount;
+};
+
+// 112 bytes total (fits within Vulkan's guaranteed 128-byte maxPushConstantsSize minimum)
+layout(push_constant) uniform CullingPushConstants {
+    vec4 frustumPlanes[6]; // xyz = inward unit normal, w = plane distance
+    uint objectCount;
+    uint flags;
+    uint padding0;
+    uint padding1;
+} pc;
+
+bool intersectsFrustumAABB(vec3 aabbMin, vec3 aabbMax) {
+    for (int i = 0; i < 6; ++i) {
+        vec4 plane = pc.frustumPlanes[i];
+        vec3 pVertex = mix(aabbMin, aabbMax, greaterThanEqual(plane.xyz, vec3(0.0)));
+        if (dot(plane.xyz, pVertex) + plane.w < 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    uint gID = gl_GlobalInvocationID.x;
+    if (gID >= pc.objectCount) {
+        return;
+    }
+
+    DrawCommand cmd = incomingDraws[gID];
+    if (cmd.indexCount == 0u || cmd.instanceCount == 0u) {
+        return;
+    }
+
+    bool visible = ((pc.flags & CULL_FLAG_DISABLE_FRUSTUM) != 0u);
+    if (!visible) {
+        ChunkCullData cullData = chunks[gID];
+        visible = intersectsFrustumAABB(cullData.aabbMin.xyz, cullData.aabbMax.xyz);
+    }
+
+    if (visible) {
+        uint drawIndex = atomicAdd(drawCount, 1u);
+        outgoingDraws[drawIndex] = cmd;
+    }
+}

@@ -84,7 +84,15 @@ if (NOT GLSLC_EXECUTABLE)
     message(FATAL_ERROR "glslc not found! Please check Vulkan SDK installation.")
 endif ()
 
-file(GLOB_RECURSE SHADERS "shaders/*.vert" "shaders/*.frag")
+file(GLOB_RECURSE SHADERS CONFIGURE_DEPENDS
+        "shaders/*.vert"
+        "shaders/*.frag"
+        "shaders/*.comp"
+        "shaders/*.rgen"
+        "shaders/*.rmiss"
+        "shaders/*.rint"
+        "shaders/*.rchit"
+)
 set(SPV_FILES "")
 
 foreach (SHADER ${SHADERS})
@@ -94,7 +102,7 @@ foreach (SHADER ${SHADERS})
     add_custom_command(
             OUTPUT ${SPV_FILE}
             COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
-            COMMAND ${GLSLC_EXECUTABLE} ${SHADER} -o ${SPV_FILE}
+            COMMAND ${GLSLC_EXECUTABLE} --target-env=vulkan1.3 ${SHADER} -o ${SPV_FILE}
             DEPENDS ${SHADER}
     )
     list(APPEND SPV_FILES ${SPV_FILE})

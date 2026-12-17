@@ -115,27 +115,57 @@ namespace voxl
 
             if (isShuttingDown)
             {
-                ImGui_ImplVulkan_NewFrame();
-                ImGui_ImplGlfw_NewFrame();
-                ImGui::NewFrame();
+                int fbWidth  = 0;
+                int fbHeight = 0;
+                glfwGetFramebufferSize(m_window->getGLFWwindow(), &fbWidth, &fbHeight);
+                if (fbWidth > 0 && fbHeight > 0 && !m_vulkanContext.isOccluded())
+                {
+                    ImGui_ImplVulkan_NewFrame();
+                    ImGui_ImplGlfw_NewFrame();
+                    ImGui::NewFrame();
 
-                ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-                ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
-                ImGui::Begin("Saving Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
+                    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+                    ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+                    ImGui::Begin("Saving Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
-                const auto loadingText = "Saving World, please wait...";
-                const ImVec2 textSize  = ImGui::CalcTextSize(loadingText);
-                const auto pos         = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
-                                                (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
-                ImGui::SetCursorPos(pos);
-                ImGui::Text("%s", loadingText);
-                ImGui::End();
+                    constexpr auto loadingText = "Saving World, please wait...";
+                    const ImVec2 textSize  = ImGui::CalcTextSize(loadingText);
+                    const auto pos         = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
+                                                    (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
+                    ImGui::SetCursorPos(pos);
+                    ImGui::Text("%s", loadingText);
+                    ImGui::End();
 
-                ImGui::Render();
+                    ImGui::Render();
 
-                m_vulkanContext.drawFrame(m_camera->getViewMatrix(), {});
+                    m_vulkanContext.drawFrame(m_camera->getViewMatrix(), {});
+                }
 
                 break;
+            }
+
+            {
+                int fbWidth  = 0;
+                int fbHeight = 0;
+                glfwGetFramebufferSize(m_window->getGLFWwindow(), &fbWidth, &fbHeight);
+                if (fbWidth == 0 || fbHeight == 0 || m_vulkanContext.isOccluded())
+                {
+                    if (fbWidth == 0 || fbHeight == 0)
+                    {
+                        m_vulkanContext.onResize(0u, 0u);
+                    }
+                    while ((fbWidth == 0 || fbHeight == 0) && !glfwWindowShouldClose(m_window->getGLFWwindow()))
+                    {
+                        glfwWaitEvents();
+                        glfwGetFramebufferSize(m_window->getGLFWwindow(), &fbWidth, &fbHeight);
+                    }
+                    if (fbWidth > 0 && fbHeight > 0)
+                    {
+                        m_vulkanContext.onResize(static_cast<uint32_t>(fbWidth), static_cast<uint32_t>(fbHeight));
+                    }
+                    Time::init();
+                    continue;
+                }
             }
 
             Time::tick();
@@ -165,7 +195,7 @@ namespace voxl
                 ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
                 ImGui::Begin("Loading Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
-                const auto loadingText = "Loading World...";
+                constexpr auto loadingText = "Loading World...";
                 const ImVec2 textSize  = ImGui::CalcTextSize(loadingText);
                 auto pos               = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
                                                 (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);

@@ -29,6 +29,7 @@ namespace voxl
 
         void extractPlanes(const glm::mat4& vpMatrix);
         [[nodiscard]] bool intersectsAABB(const glm::vec3& minAABB, const glm::vec3& maxAABB) const;
+        [[nodiscard]] const std::array<Plane, 6>& getPlanes() const { return m_planes; }
 
     private:
         std::array<Plane, 6> m_planes;
