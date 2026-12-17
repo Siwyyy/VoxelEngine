@@ -1,21 +1,22 @@
 #pragma once
+
+#include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <future>
-#include <memory>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "Chunk.h"
-#include "utils/ThreadPool.h"
+#include "ChunkManager.h"
 
 namespace voxl
 {
     class VulkanContext;
 
+    /**
+     * @brief High-level facade coordinating world lifecycle, chunk streaming, and player voxel interaction.
+     */
     class World
     {
     public:
@@ -43,59 +44,21 @@ namespace voxl
         [[nodiscard]] Block getBlockAt(int32_t x, int32_t y, int32_t z) const;
 
         void saveAllChunks() const;
-        [[nodiscard]] const std::vector<Chunk*>& getActiveChunks() const { return m_activeChunks; }
+        [[nodiscard]] const std::vector<Chunk*>& getActiveChunks() const { return m_chunkManager.getActiveChunks(); }
 
-        [[nodiscard]] size_t getQueuedChunksCount() const { return m_chunkFutures.size(); }
-        [[nodiscard]] size_t getChunksToDeleteCount() const { return m_chunksToDelete.size(); }
+        [[nodiscard]] size_t getQueuedChunksCount() const { return m_chunkManager.getQueuedChunksCount(); }
+        [[nodiscard]] size_t getChunksToDeleteCount() const { return m_chunkManager.getChunksToDeleteCount(); }
 
         void setMemoryLimitGB(float limit) { m_memoryLimitGB = limit; }
         [[nodiscard]] float getMemoryLimitGB() const { return m_memoryLimitGB; }
-        [[nodiscard]] float getEstimatedMemoryUsageGB() const;
+        [[nodiscard]] float getEstimatedMemoryUsageGB() const { return m_chunkManager.getEstimatedMemoryUsageGB(); }
 
     private:
-        VulkanContext* m_vulkanContext;
-
         std::string m_worldPath  = "saves/world1/";
         int32_t m_renderDistance = 16;
         float m_memoryLimitGB    = 8.0f;
         float m_updateTimer      = 0.0f;
 
-        std::atomic<int32_t> m_playerChunkX{0};
-        std::atomic<int32_t> m_playerChunkY{0};
-        std::atomic<int32_t> m_playerChunkZ{0};
-        std::atomic<int32_t> m_atomicRenderDistance{0};
-
-        struct ChunkCoord
-        {
-            int32_t x, y, z;
-
-            bool operator==(const ChunkCoord& other) const { return x == other.x && y == other.y && z == other.z; }
-        };
-
-        struct ChunkCoordHash
-        {
-            std::size_t operator()(const ChunkCoord& k) const
-            {
-                return std::hash<int32_t>()(k.x) ^ (std::hash<int32_t>()(k.y) << 1) ^ (std::hash<int32_t>()(k.z) << 2);
-            }
-        };
-
-        std::unordered_map<ChunkCoord, std::shared_ptr<Chunk>, ChunkCoordHash> m_chunkMap;
-        std::vector<Chunk*> m_activeChunks;
-
-        struct ChunkGarbage
-        {
-            std::shared_ptr<Chunk> chunk;
-            uint64_t frameRemoved;
-        };
-
-        std::vector<ChunkGarbage> m_chunksToDelete;
-        std::mutex m_deletionMutex;
-        uint64_t m_frameCount = 0;
-
-        std::unique_ptr<ThreadPool> m_threadPool;
-        std::unordered_map<ChunkCoord, std::future<std::shared_ptr<Chunk>>, ChunkCoordHash> m_chunkFutures;
-
-        void linkNeighbors(const ChunkCoord& coord);
+        ChunkManager m_chunkManager;
     };
 } // namespace voxl
