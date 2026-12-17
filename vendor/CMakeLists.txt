@@ -1,4 +1,16 @@
 # vendor/CMakeLists.txt
+
+# GLFW
+set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+add_subdirectory(glfw EXCLUDE_FROM_ALL)
+
+# Disable clang-tidy on GLFW sources
+set_target_properties(glfw PROPERTIES C_CLANG_TIDY "" CXX_CLANG_TIDY "")
+
+# ImGui
 file(GLOB IMGUI_SOURCES
         "imgui/imgui.cpp"
         "imgui/imgui_draw.cpp"
@@ -20,5 +32,5 @@ target_include_directories(ImGui SYSTEM PUBLIC
 
 target_include_directories(ImGui SYSTEM PRIVATE
         ${Vulkan_INCLUDE_DIRS}
-        ${GLFW_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/glfw/include
 )

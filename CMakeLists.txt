@@ -38,10 +38,6 @@ endif ()
 find_package(Vulkan REQUIRED)
 
 
-# Set external dependencies directories
-set(GLFW_DIR ${CMAKE_CURRENT_SOURCE_DIR}/vendor/glfw)
-
-
 # Gather source files
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp" "src/*.h")
 
@@ -55,7 +51,7 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 )
 target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
         ${Vulkan_INCLUDE_DIRS}
-        ${GLFW_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/vendor/glfw/include
         ${CMAKE_CURRENT_SOURCE_DIR}/vendor
 )
 
@@ -63,7 +59,7 @@ target_include_directories(${PROJECT_NAME} SYSTEM PRIVATE
 # Link libraries
 target_link_libraries(${PROJECT_NAME} PRIVATE
         Vulkan::Vulkan
-        ${GLFW_DIR}/lib/glfw3.lib
+        glfw
         ImGui
 )
 
