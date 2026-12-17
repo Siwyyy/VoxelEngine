@@ -34,10 +34,10 @@ namespace voxl
             virtual void destroyTexture(TextureHandle handle)                                                                                = 0;
 
             // Timeline Semaphores
-            [[nodiscard]] virtual Result<TimelineSemaphoreHandle> createTimelineSemaphore(uint64_t initialValue = 0u)                                 = 0;
-            virtual void destroyTimelineSemaphore(TimelineSemaphoreHandle handle)                                                                     = 0;
-            [[nodiscard]] virtual Result<void> waitTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value, uint64_t timeoutNs = UINT64_MAX) = 0;
-            [[nodiscard]] virtual Result<void> signalTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value)                                = 0;
+            [[nodiscard]] virtual Result<TimelineSemaphoreHandle> createTimelineSemaphore(uint64_t initialValue)                         = 0;
+            virtual void destroyTimelineSemaphore(TimelineSemaphoreHandle handle)                                                        = 0;
+            [[nodiscard]] virtual Result<void> waitTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value, uint64_t timeoutNs) = 0;
+            [[nodiscard]] virtual Result<void> signalTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value)                   = 0;
 
             // Command Lists
             [[nodiscard]] virtual IGraphicsCommandList* getGraphicsCommandList()     = 0;
@@ -46,14 +46,7 @@ namespace voxl
             [[nodiscard]] virtual IRayTracingCommandList* getRayTracingCommandList() = 0;
 
             // Submission
-            [[nodiscard]] virtual Result<void> submitCommandLists(QueueType queueType,
-                                                                  std::span<ICommandList* const> cmdLists,
-                                                                  TimelineSemaphoreHandle waitSem   = {},
-                                                                  uint64_t waitVal                  = 0u,
-                                                                  TimelineSemaphoreHandle signalSem = {},
-                                                                  uint64_t signalVal                = 0u,
-                                                                  VkSemaphore binaryWaitSem         = VK_NULL_HANDLE,
-                                                                  VkSemaphore binarySignalSem       = VK_NULL_HANDLE) = 0;
+            [[nodiscard]] virtual Result<void> submitCommandLists(const SubmitDesc& desc) = 0;
 
             // Frame lifecycle helpers
             virtual void beginFrame(uint32_t frameIndex)         = 0;
@@ -64,11 +57,11 @@ namespace voxl
             [[nodiscard]] virtual Result<void> initGlobalBindlessHeap() = 0;
 
             // Ray Tracing & Acceleration Structures
-            [[nodiscard]] virtual bool isRayTracingSupported() const                                                                                                                   = 0;
-            [[nodiscard]] virtual VkDeviceAddress getBufferDeviceAddress(BufferHandle handle) const                                                                                    = 0;
-            [[nodiscard]] virtual Result<AccelerationStructureHandle> createAccelerationStructure(VkAccelerationStructureTypeKHR type, uint64_t size, const char* debugName = nullptr) = 0;
-            virtual void destroyAccelerationStructure(AccelerationStructureHandle handle)                                                                                              = 0;
-            [[nodiscard]] virtual VkDeviceAddress getAccelerationStructureDeviceAddress(AccelerationStructureHandle handle) const                                                      = 0;
+            [[nodiscard]] virtual bool isRayTracingSupported() const                                                                     = 0;
+            [[nodiscard]] virtual VkDeviceAddress getBufferDeviceAddress(BufferHandle handle) const                                      = 0;
+            [[nodiscard]] virtual Result<AccelerationStructureHandle> createAccelerationStructure(const AccelerationStructureDesc& desc) = 0;
+            virtual void destroyAccelerationStructure(AccelerationStructureHandle handle)                                                = 0;
+            [[nodiscard]] virtual VkDeviceAddress getAccelerationStructureDeviceAddress(AccelerationStructureHandle handle) const        = 0;
         };
     } // namespace rhi
 } // namespace voxl

@@ -95,9 +95,9 @@ namespace voxl
 
     void VoxelEngine::initVulkan()
     {
-        m_vulkanContext.init(m_window->getGLFWwindow());
+        m_renderer.init(m_window->getGLFWwindow());
 
-        m_world = std::make_unique<World>(&m_vulkanContext);
+        m_world = std::make_unique<World>(&m_renderer);
     }
 
     void VoxelEngine::mainLoop()
@@ -118,7 +118,7 @@ namespace voxl
                 int fbWidth  = 0;
                 int fbHeight = 0;
                 glfwGetFramebufferSize(m_window->getGLFWwindow(), &fbWidth, &fbHeight);
-                if (fbWidth > 0 && fbHeight > 0 && !m_vulkanContext.isOccluded())
+                if (fbWidth > 0 && fbHeight > 0 && !m_renderer.isOccluded())
                 {
                     ImGui_ImplVulkan_NewFrame();
                     ImGui_ImplGlfw_NewFrame();
@@ -129,16 +129,16 @@ namespace voxl
                     ImGui::Begin("Saving Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
                     constexpr auto loadingText = "Saving World, please wait...";
-                    const ImVec2 textSize  = ImGui::CalcTextSize(loadingText);
-                    const auto pos         = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
-                                                    (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
+                    const ImVec2 textSize      = ImGui::CalcTextSize(loadingText);
+                    const auto pos             = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
+                                                        (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
                     ImGui::SetCursorPos(pos);
                     ImGui::Text("%s", loadingText);
                     ImGui::End();
 
                     ImGui::Render();
 
-                    m_vulkanContext.drawFrame(m_camera->getViewMatrix(), {});
+                    m_renderer.drawFrame(m_camera->getViewMatrix(), {});
                 }
 
                 break;
@@ -148,11 +148,11 @@ namespace voxl
                 int fbWidth  = 0;
                 int fbHeight = 0;
                 glfwGetFramebufferSize(m_window->getGLFWwindow(), &fbWidth, &fbHeight);
-                if (fbWidth == 0 || fbHeight == 0 || m_vulkanContext.isOccluded())
+                if (fbWidth == 0 || fbHeight == 0 || m_renderer.isOccluded())
                 {
                     if (fbWidth == 0 || fbHeight == 0)
                     {
-                        m_vulkanContext.onResize(0u, 0u);
+                        m_renderer.onResize(0u, 0u);
                     }
                     while ((fbWidth == 0 || fbHeight == 0) && !glfwWindowShouldClose(m_window->getGLFWwindow()))
                     {
@@ -161,7 +161,7 @@ namespace voxl
                     }
                     if (fbWidth > 0 && fbHeight > 0)
                     {
-                        m_vulkanContext.onResize(static_cast<uint32_t>(fbWidth), static_cast<uint32_t>(fbHeight));
+                        m_renderer.onResize(static_cast<uint32_t>(fbWidth), static_cast<uint32_t>(fbHeight));
                     }
                     Time::init();
                     continue;
@@ -178,7 +178,7 @@ namespace voxl
                 if (!m_frameTimes.empty())
                 {
                     m_frameTimes[m_frameTimeIndex]    = deltaTime * 1000.0f; // store as ms
-                    m_gpuFrameTimes[m_frameTimeIndex] = m_vulkanContext.getGpuFrameTime();
+                    m_gpuFrameTimes[m_frameTimeIndex] = m_renderer.getGpuFrameTime();
                     m_frameTimeIndex                  = (m_frameTimeIndex + 1) % m_frameTimes.size();
                 }
             }
@@ -196,9 +196,9 @@ namespace voxl
                 ImGui::Begin("Loading Screen", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground);
 
                 constexpr auto loadingText = "Loading World...";
-                const ImVec2 textSize  = ImGui::CalcTextSize(loadingText);
-                auto pos               = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
-                                                (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
+                const ImVec2 textSize      = ImGui::CalcTextSize(loadingText);
+                auto pos                   = ImVec2((ImGui::GetIO().DisplaySize.x - textSize.x) * 0.5f,
+                                                    (ImGui::GetIO().DisplaySize.y - textSize.y) * 0.5f);
                 ImGui::SetCursorPos(pos);
                 ImGui::Text("%s", loadingText);
                 ImGui::End();
@@ -206,7 +206,7 @@ namespace voxl
                 ImGui::Render();
 
                 std::vector<Chunk*> emptyChunks;
-                m_vulkanContext.drawFrame(m_camera->getViewMatrix(), emptyChunks);
+                m_renderer.drawFrame(m_camera->getViewMatrix(), emptyChunks);
 
                 switchWorld(m_pendingWorldLoad);
                 m_pendingWorldLoad = "";
@@ -304,7 +304,7 @@ namespace voxl
 
             const auto& activeChunks = m_world->getActiveChunks();
             ImGui::Text("Active Chunks: %zu", activeChunks.size());
-            ImGui::Text("Drawn Chunks: %u", m_vulkanContext.getDrawnChunksCount());
+            ImGui::Text("Drawn Chunks: %u", m_renderer.getDrawnChunksCount());
             ImGui::Text("Queued Chunks (Generating): %zu", m_world->getQueuedChunksCount());
             ImGui::Text("Pending Deletion (Saving): %zu", m_world->getChunksToDeleteCount());
 
@@ -405,15 +405,15 @@ namespace voxl
                 }
             }
             m_world->update(m_camera->getPosition(), m_camera->getFront(), deltaTime);
-            m_vulkanContext.drawFrame(m_camera->getViewMatrix(), m_world->getActiveChunks());
+            m_renderer.drawFrame(m_camera->getViewMatrix(), m_world->getActiveChunks());
         }
     }
 
     void VoxelEngine::cleanup()
     {
         savePlayerState();
-        m_vulkanContext.deviceWaitIdle();
+        m_renderer.deviceWaitIdle();
         m_world.reset();
-        m_vulkanContext.cleanup();
+        m_renderer.cleanup();
     }
 } // namespace voxl

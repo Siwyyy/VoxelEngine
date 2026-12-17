@@ -18,7 +18,7 @@
 
 namespace voxl
 {
-    class VulkanContext;
+    class Renderer;
 
     /**
      * @brief Manages chunk storage, asynchronous streaming, meshing, and deferred GPU resource release.
@@ -26,7 +26,7 @@ namespace voxl
     class ChunkManager
     {
     public:
-        explicit ChunkManager(VulkanContext* context);
+        explicit ChunkManager(Renderer* renderer);
         ChunkManager(const ChunkManager&)     = delete;
         ChunkManager(ChunkManager&&) noexcept = delete;
         ~ChunkManager() noexcept;
@@ -84,7 +84,7 @@ namespace voxl
         [[nodiscard]] bool isChunkOutOfRangeAsync(const ChunkCoord& coord) const noexcept;
         void stopThreadPool() noexcept;
 
-        VulkanContext* m_vulkanContext = nullptr;
+        Renderer* m_renderer = nullptr;
 
         std::atomic<int32_t> m_playerChunkX{0};
         std::atomic<int32_t> m_playerChunkY{0};

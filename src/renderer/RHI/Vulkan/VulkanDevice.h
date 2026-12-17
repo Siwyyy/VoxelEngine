@@ -65,9 +65,9 @@ namespace voxl
             [[nodiscard]] Result<TextureHandle> createTexture(const TextureDesc& desc) override;
             void destroyTexture(TextureHandle handle) override;
 
-            [[nodiscard]] Result<TimelineSemaphoreHandle> createTimelineSemaphore(uint64_t initialValue = 0u) override;
+            [[nodiscard]] Result<TimelineSemaphoreHandle> createTimelineSemaphore(uint64_t initialValue) override;
             void destroyTimelineSemaphore(TimelineSemaphoreHandle handle) override;
-            [[nodiscard]] Result<void> waitTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value, uint64_t timeoutNs = UINT64_MAX) override;
+            [[nodiscard]] Result<void> waitTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value, uint64_t timeoutNs) override;
             [[nodiscard]] Result<void> signalTimelineSemaphore(TimelineSemaphoreHandle handle, uint64_t value) override;
 
             [[nodiscard]] IGraphicsCommandList* getGraphicsCommandList() override;
@@ -75,14 +75,7 @@ namespace voxl
             [[nodiscard]] ITransferCommandList* getTransferCommandList() override;
             [[nodiscard]] IRayTracingCommandList* getRayTracingCommandList() override;
 
-            [[nodiscard]] Result<void> submitCommandLists(QueueType queueType,
-                                                          std::span<ICommandList* const> cmdLists,
-                                                          TimelineSemaphoreHandle waitSem   = {},
-                                                          uint64_t waitVal                  = 0u,
-                                                          TimelineSemaphoreHandle signalSem = {},
-                                                          uint64_t signalVal                = 0u,
-                                                          VkSemaphore binaryWaitSem         = VK_NULL_HANDLE,
-                                                          VkSemaphore binarySignalSem       = VK_NULL_HANDLE) override;
+            [[nodiscard]] Result<void> submitCommandLists(const SubmitDesc& desc) override;
 
             void beginFrame(uint32_t frameIndex) override;
             void flushDeletionQueue(uint32_t frameIndex) override;
@@ -101,7 +94,7 @@ namespace voxl
             [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& getRTProperties() const { return m_rtProperties; }
             [[nodiscard]] const VkPhysicalDeviceAccelerationStructurePropertiesKHR& getASProperties() const { return m_asProperties; }
             [[nodiscard]] VkDeviceAddress getBufferDeviceAddress(BufferHandle handle) const override;
-            [[nodiscard]] Result<AccelerationStructureHandle> createAccelerationStructure(VkAccelerationStructureTypeKHR type, uint64_t size, const char* debugName = nullptr) override;
+            [[nodiscard]] Result<AccelerationStructureHandle> createAccelerationStructure(const AccelerationStructureDesc& desc) override;
             void destroyAccelerationStructure(AccelerationStructureHandle handle) override;
             [[nodiscard]] VkDeviceAddress getAccelerationStructureDeviceAddress(AccelerationStructureHandle handle) const override;
             [[nodiscard]] VkAccelerationStructureKHR getVkAccelerationStructure(AccelerationStructureHandle handle) const;
@@ -110,7 +103,7 @@ namespace voxl
             [[nodiscard]] TextureHandle registerExternalTexture(VkImage image, VkImageView imageView, VkFormat format, uint32_t width, uint32_t height);
             void unregisterExternalTexture(TextureHandle handle);
 
-            // Native Vulkan getters for interoperability (VulkanContext / ImGui)
+            // Native Vulkan getters for interoperability (Renderer / ImGui)
             [[nodiscard]] VkDevice getVkDevice() const { return m_device; }
             [[nodiscard]] VkPhysicalDevice getVkPhysicalDevice() const { return m_physicalDevice; }
             [[nodiscard]] VmaAllocator getVmaAllocator() const { return m_allocator; }

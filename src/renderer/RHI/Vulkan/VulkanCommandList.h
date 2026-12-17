@@ -53,13 +53,11 @@ namespace voxl
             // IRayTracingCommandList
             void bindRayTracingPipeline(VkPipeline pipeline) override;
             void bindRayTracingDescriptorSets(VkPipelineLayout layout, uint32_t firstSet, std::span<const VkDescriptorSet> descriptorSets) override;
-            void buildAccelerationStructure(AccelerationStructureHandle accelerationStructure, BufferHandle scratchBuffer) override;
             void buildAccelerationStructure(const AccelerationStructureBuildParams& buildParams,
                                             AccelerationStructureHandle destinationAS,
                                             BufferHandle scratchBuffer) override;
             void accelerationStructureBarrier() override;
             void traceRays(const ShaderBindingTableRegions& sbtRegions, uint32_t width, uint32_t height, uint32_t depth) override;
-            void traceRays(uint32_t width, uint32_t height, uint32_t depth) override;
 
             [[nodiscard]] VkCommandBuffer getVkCommandBuffer() const { return m_commandBuffer; }
             [[nodiscard]] QueueType getQueueType() const { return m_queueType; }

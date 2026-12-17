@@ -73,13 +73,11 @@ namespace voxl
         public:
             virtual void bindRayTracingPipeline(VkPipeline pipeline)                                                                               = 0;
             virtual void bindRayTracingDescriptorSets(VkPipelineLayout layout, uint32_t firstSet, std::span<const VkDescriptorSet> descriptorSets) = 0;
-            virtual void buildAccelerationStructure(AccelerationStructureHandle accelerationStructure, BufferHandle scratchBuffer)                 = 0;
             virtual void buildAccelerationStructure(const AccelerationStructureBuildParams& buildParams,
                                                     AccelerationStructureHandle destinationAS,
                                                     BufferHandle scratchBuffer)                                                                    = 0;
             virtual void accelerationStructureBarrier()                                                                                            = 0;
             virtual void traceRays(const ShaderBindingTableRegions& sbtRegions, uint32_t width, uint32_t height, uint32_t depth)                   = 0;
-            virtual void traceRays(uint32_t width, uint32_t height, uint32_t depth)                                                                = 0;
         };
     } // namespace rhi
 } // namespace voxl

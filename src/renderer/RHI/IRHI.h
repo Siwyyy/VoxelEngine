@@ -21,9 +21,9 @@ namespace voxl
         public:
             virtual ~IRHI() = default;
 
-            [[nodiscard]] virtual Result<void> init(GLFWwindow* window = nullptr) = 0;
-            virtual void shutdown()                                               = 0;
-            virtual void waitIdle()                                               = 0;
+            [[nodiscard]] virtual Result<void> init(GLFWwindow* window) = 0;
+            virtual void shutdown()                                     = 0;
+            virtual void waitIdle()                                     = 0;
 
             // Explicit mGPU
             [[nodiscard]] virtual const std::vector<PhysicalAdapterInfo>& enumerateAdapters() const            = 0;

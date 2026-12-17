@@ -8,7 +8,7 @@
 #include "Camera.h"
 #include "Window.h"
 #include "input/ActionManager.h"
-#include "renderer/VulkanContext.h"
+#include "renderer/Renderer.h"
 #include "world/World.h"
 
 namespace voxl
@@ -31,7 +31,7 @@ namespace voxl
         ActionManager m_actionManager;
         std::unique_ptr<Camera> m_camera;
         std::unique_ptr<World> m_world;
-        VulkanContext m_vulkanContext;
+        Renderer m_renderer;
 
         float m_clickCooldown      = 0.0f;
         bool m_cursorEnabled       = false;

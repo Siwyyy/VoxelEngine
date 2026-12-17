@@ -8,6 +8,9 @@ layout(location = 1) out vec3 fragPos;
 
 layout(push_constant) uniform PushConstants {
     mat4 mvp;
+    vec2 invViewportSize;
+    uint rtEnabled;
+    float giBlendFactor;
 } push;
 
 void main() {

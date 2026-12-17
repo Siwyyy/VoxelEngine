@@ -305,10 +305,11 @@ namespace voxl
             }
             result.inputBuffer = aabbBufferRes.value();
 
-            auto blasRes = m_device->createAccelerationStructure(
-                VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                buildSizes.accelerationStructureSize,
-                debugName);
+            auto blasRes = m_device->createAccelerationStructure(AccelerationStructureDesc{
+                .type      = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                .size      = buildSizes.accelerationStructureSize,
+                .debugName = debugName,
+            });
             if (!blasRes.has_value())
             {
                 destroyBuildResult(result);
@@ -413,10 +414,11 @@ namespace voxl
                 }
             }
 
-            auto tlasRes = m_device->createAccelerationStructure(
-                VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
-                buildSizes.accelerationStructureSize,
-                debugName);
+            auto tlasRes = m_device->createAccelerationStructure(AccelerationStructureDesc{
+                .type      = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
+                .size      = buildSizes.accelerationStructureSize,
+                .debugName = debugName,
+            });
             if (!tlasRes.has_value())
             {
                 destroyBuildResult(result);

@@ -10,7 +10,7 @@
 
 namespace voxl
 {
-    World::World(VulkanContext* context) : m_chunkManager(context)
+    World::World(Renderer* renderer) : m_chunkManager(renderer)
     {
         loadWorld();
 

@@ -12,7 +12,7 @@
 
 namespace voxl
 {
-    class VulkanContext;
+    class Renderer;
 
     /**
      * @brief High-level facade coordinating world lifecycle, chunk streaming, and player voxel interaction.
@@ -21,7 +21,7 @@ namespace voxl
     {
     public:
         World() = delete;
-        explicit World(VulkanContext* context);
+        explicit World(Renderer* renderer);
         World(const World&)     = delete;
         World(World&&) noexcept = delete;
         ~World() noexcept;

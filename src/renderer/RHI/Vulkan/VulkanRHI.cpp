@@ -285,7 +285,7 @@ namespace voxl
             const uint64_t waitValue = m_frameValues[m_currentFrameIndex];
             if (waitValue > 0u)
             {
-                if (const auto res = m_device->waitTimelineSemaphore(m_frameTimelineSemaphore, waitValue); !res.has_value())
+                if (const auto res = m_device->waitTimelineSemaphore(m_frameTimelineSemaphore, waitValue, UINT64_MAX); !res.has_value())
                 {
                     return std::unexpected(res.error());
                 }

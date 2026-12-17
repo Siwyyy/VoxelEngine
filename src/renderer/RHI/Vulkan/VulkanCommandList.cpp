@@ -398,11 +398,6 @@ namespace voxl
                 nullptr);
         }
 
-        void VulkanCommandList::buildAccelerationStructure(AccelerationStructureHandle /*accelerationStructure*/, BufferHandle /*scratchBuffer*/)
-        {
-            // Compatibility overload; use buildAccelerationStructure(buildParams, destinationAS, scratchBuffer) for Phase 6 builds.
-        }
-
         void VulkanCommandList::buildAccelerationStructure(const AccelerationStructureBuildParams& buildParams,
                                                            AccelerationStructureHandle destinationAS,
                                                            BufferHandle scratchBuffer)
@@ -480,11 +475,6 @@ namespace voxl
                 width,
                 height,
                 depth);
-        }
-
-        void VulkanCommandList::traceRays(uint32_t /*width*/, uint32_t /*height*/, uint32_t /*depth*/)
-        {
-            // Compatibility overload; use traceRays(sbtRegions, width, height, depth) for Phase 6 ray tracing dispatch.
         }
     } // namespace rhi
 } // namespace voxl

@@ -3,6 +3,7 @@
 #include "ResourceHandle.h"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vulkan/vulkan.h>
 
@@ -10,6 +11,7 @@ namespace voxl
 {
     namespace rhi
     {
+        class ICommandList;
 
         enum class QueueType : uint32_t
         {
@@ -85,6 +87,25 @@ namespace voxl
             uint32_t frameIndex         = 0u;
             uint64_t frameTimelineValue = 0u;
             TimelineSemaphoreHandle frameSemaphore{};
+        };
+
+        struct SubmitDesc
+        {
+            QueueType queueType = QueueType::Graphics;
+            std::span<ICommandList* const> cmdLists{};
+            TimelineSemaphoreHandle waitSem{};
+            uint64_t waitVal = 0u;
+            TimelineSemaphoreHandle signalSem{};
+            uint64_t signalVal          = 0u;
+            VkSemaphore binaryWaitSem   = VK_NULL_HANDLE;
+            VkSemaphore binarySignalSem = VK_NULL_HANDLE;
+        };
+
+        struct AccelerationStructureDesc
+        {
+            VkAccelerationStructureTypeKHR type = VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR;
+            uint64_t size                       = 0u;
+            const char* debugName               = nullptr;
         };
 
     } // namespace rhi

@@ -851,24 +851,17 @@ namespace voxl
             return allocateCommandList(QueueType::Compute);
         }
 
-        Result<void> VulkanDevice::submitCommandLists(QueueType queueType,
-                                                      std::span<ICommandList* const> cmdLists,
-                                                      TimelineSemaphoreHandle waitSem,
-                                                      uint64_t waitVal,
-                                                      TimelineSemaphoreHandle signalSem,
-                                                      uint64_t signalVal,
-                                                      VkSemaphore binaryWaitSem,
-                                                      VkSemaphore binarySignalSem)
+        Result<void> VulkanDevice::submitCommandLists(const SubmitDesc& desc)
         {
-            const VkQueue queue = getVkQueue(queueType);
+            const VkQueue queue = getVkQueue(desc.queueType);
             if (queue == VK_NULL_HANDLE)
             {
                 return std::unexpected(RHIError::InvalidHandle);
             }
 
             std::vector<VkCommandBufferSubmitInfo> cmdInfos;
-            cmdInfos.reserve(cmdLists.size());
-            for (ICommandList* cmd : cmdLists)
+            cmdInfos.reserve(desc.cmdLists.size());
+            for (ICommandList* cmd : desc.cmdLists)
             {
                 const auto* vkCmd = dynamic_cast<VulkanCommandList*>(cmd);
                 if (vkCmd == nullptr || vkCmd->getVkCommandBuffer() == VK_NULL_HANDLE)
@@ -883,9 +876,9 @@ namespace voxl
             }
 
             std::vector<VkSemaphoreSubmitInfo> waitInfos;
-            if (waitSem.isValid())
+            if (desc.waitSem.isValid())
             {
-                const VulkanTimelineSemaphore* sem = m_timelineSemaphores.get(waitSem);
+                const VulkanTimelineSemaphore* sem = m_timelineSemaphores.get(desc.waitSem);
                 if (sem == nullptr)
                 {
                     return std::unexpected(RHIError::InvalidHandle);
@@ -893,24 +886,24 @@ namespace voxl
                 waitInfos.push_back(VkSemaphoreSubmitInfo{
                     .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                     .semaphore = sem->getHandle(),
-                    .value     = waitVal,
+                    .value     = desc.waitVal,
                     .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                 });
             }
-            if (binaryWaitSem != VK_NULL_HANDLE)
+            if (desc.binaryWaitSem != VK_NULL_HANDLE)
             {
                 waitInfos.push_back(VkSemaphoreSubmitInfo{
                     .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-                    .semaphore = binaryWaitSem,
+                    .semaphore = desc.binaryWaitSem,
                     .value     = 0u,
                     .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                 });
             }
 
             std::vector<VkSemaphoreSubmitInfo> signalInfos;
-            if (signalSem.isValid())
+            if (desc.signalSem.isValid())
             {
-                const VulkanTimelineSemaphore* sem = m_timelineSemaphores.get(signalSem);
+                const VulkanTimelineSemaphore* sem = m_timelineSemaphores.get(desc.signalSem);
                 if (sem == nullptr)
                 {
                     return std::unexpected(RHIError::InvalidHandle);
@@ -918,15 +911,15 @@ namespace voxl
                 signalInfos.push_back(VkSemaphoreSubmitInfo{
                     .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                     .semaphore = sem->getHandle(),
-                    .value     = signalVal,
+                    .value     = desc.signalVal,
                     .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                 });
             }
-            if (binarySignalSem != VK_NULL_HANDLE)
+            if (desc.binarySignalSem != VK_NULL_HANDLE)
             {
                 signalInfos.push_back(VkSemaphoreSubmitInfo{
                     .sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-                    .semaphore = binarySignalSem,
+                    .semaphore = desc.binarySignalSem,
                     .value     = 0u,
                     .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                 });
@@ -1123,9 +1116,9 @@ namespace voxl
             return vkGetBufferDeviceAddress(m_device, &addressInfo);
         }
 
-        Result<AccelerationStructureHandle> VulkanDevice::createAccelerationStructure(VkAccelerationStructureTypeKHR type, uint64_t size, const char* debugName)
+        Result<AccelerationStructureHandle> VulkanDevice::createAccelerationStructure(const AccelerationStructureDesc& desc)
         {
-            (void)debugName;
+            (void)desc.debugName;
 
             if (!m_rayTracingSupported ||
                 m_rtFunctions.vkCreateAccelerationStructureKHR == nullptr ||
@@ -1134,14 +1127,14 @@ namespace voxl
                 return std::unexpected(RHIError::NotSupported);
             }
 
-            if (m_device == VK_NULL_HANDLE || m_allocator == VK_NULL_HANDLE || size == 0u)
+            if (m_device == VK_NULL_HANDLE || m_allocator == VK_NULL_HANDLE || desc.size == 0u)
             {
                 return std::unexpected(RHIError::InvalidHandle);
             }
 
             const VkBufferCreateInfo bufferInfo{
                 .sType       = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-                .size        = size,
+                .size        = desc.size,
                 .usage       = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                 .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
             };
@@ -1161,8 +1154,8 @@ namespace voxl
                 .sType  = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
                 .buffer = backingBuffer,
                 .offset = 0u,
-                .size   = size,
-                .type   = type,
+                .size   = desc.size,
+                .type   = desc.type,
             };
 
             VkAccelerationStructureKHR vkAS = VK_NULL_HANDLE;
@@ -1183,8 +1176,8 @@ namespace voxl
                 .backingBuffer = backingBuffer,
                 .allocation    = allocation,
                 .deviceAddress = deviceAddress,
-                .size          = size,
-                .type          = type,
+                .size          = desc.size,
+                .type          = desc.type,
             };
 
             return m_accelerationStructures.insert(std::move(res));

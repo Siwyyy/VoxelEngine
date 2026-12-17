@@ -7,11 +7,11 @@
 #include <thread>
 #include <utility>
 
-#include "renderer/VulkanContext.h"
+#include "renderer/Renderer.h"
 
 namespace voxl
 {
-    ChunkManager::ChunkManager(VulkanContext* context) : m_vulkanContext(context) {}
+    ChunkManager::ChunkManager(Renderer* renderer) : m_renderer(renderer) {}
 
     ChunkManager::~ChunkManager() noexcept
     {
@@ -34,9 +34,9 @@ namespace voxl
     {
         stopThreadPool();
 
-        if (m_vulkanContext != nullptr && m_vulkanContext->getDevice() != VK_NULL_HANDLE)
+        if (m_renderer != nullptr && m_renderer->getDevice() != VK_NULL_HANDLE)
         {
-            m_vulkanContext->deviceWaitIdle();
+            m_renderer->deviceWaitIdle();
         }
 
         saveAllChunks(worldPath);
@@ -135,7 +135,7 @@ namespace voxl
 
     void ChunkManager::processMeshingAndReadyChunks()
     {
-        if (m_vulkanContext == nullptr)
+        if (m_renderer == nullptr)
         {
             return;
         }
@@ -226,8 +226,8 @@ namespace voxl
         std::ranges::sort(expectedChunks, [](const ChunkScore& a, const ChunkScore& b)
                           { return a.score < b.score; });
 
-        MegaBuffer* const vb = (m_vulkanContext != nullptr) ? m_vulkanContext->getMegaVertexBuffer() : nullptr;
-        MegaBuffer* const ib = (m_vulkanContext != nullptr) ? m_vulkanContext->getMegaIndexBuffer() : nullptr;
+        MegaBuffer* const vb = (m_renderer != nullptr) ? m_renderer->getMegaVertexBuffer() : nullptr;
+        MegaBuffer* const ib = (m_renderer != nullptr) ? m_renderer->getMegaIndexBuffer() : nullptr;
 
         for (const auto& [coord, score] : expectedChunks)
         {

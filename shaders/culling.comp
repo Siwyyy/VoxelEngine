@@ -3,6 +3,7 @@
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 
 const uint CULL_FLAG_DISABLE_FRUSTUM = 1u << 0u;
+const uint CULL_FLAG_ENABLE_DISTANCE = 1u << 1u;
 
 struct ChunkCullData {
     vec4 aabbMin; // xyz = world-space AABB min, w = optional flags/unused
@@ -38,9 +39,10 @@ layout(set = 0, binding = 3, std430) buffer DrawCountBuffer {
     uint drawCount;
 };
 
-// 112 bytes total (fits within Vulkan's guaranteed 128-byte maxPushConstantsSize minimum)
+// 128 bytes total (fits within Vulkan's guaranteed 128-byte maxPushConstantsSize minimum)
 layout(push_constant) uniform CullingPushConstants {
-    vec4 frustumPlanes[6]; // xyz = inward unit normal, w = plane distance
+    vec4 frustumPlanes[6];    // xyz = inward unit normal, w = plane distance
+    vec4 cameraPosAndMaxDist; // xyz = world-space camera position, w = max draw distance
     uint objectCount;
     uint flags;
     uint padding0;
@@ -58,6 +60,15 @@ bool intersectsFrustumAABB(vec3 aabbMin, vec3 aabbMax) {
     return true;
 }
 
+bool withinMaxDistanceAABB(vec3 aabbMin, vec3 aabbMax, vec3 cameraPos, float maxDistance) {
+    if (maxDistance <= 0.0) {
+        return true;
+    }
+    vec3 closestPoint = clamp(cameraPos, aabbMin, aabbMax);
+    vec3 delta = closestPoint - cameraPos;
+    return dot(delta, delta) <= (maxDistance * maxDistance);
+}
+
 void main() {
     uint gID = gl_GlobalInvocationID.x;
     if (gID >= pc.objectCount) {
@@ -69,10 +80,16 @@ void main() {
         return;
     }
 
-    bool visible = ((pc.flags & CULL_FLAG_DISABLE_FRUSTUM) != 0u);
-    if (!visible) {
-        ChunkCullData cullData = chunks[gID];
+    ChunkCullData cullData = chunks[gID];
+
+    bool visible = true;
+    if ((pc.flags & CULL_FLAG_DISABLE_FRUSTUM) == 0u) {
         visible = intersectsFrustumAABB(cullData.aabbMin.xyz, cullData.aabbMax.xyz);
+    }
+
+    if (visible && (pc.flags & CULL_FLAG_ENABLE_DISTANCE) != 0u) {
+        visible = withinMaxDistanceAABB(cullData.aabbMin.xyz, cullData.aabbMax.xyz,
+                                        pc.cameraPosAndMaxDist.xyz, pc.cameraPosAndMaxDist.w);
     }
 
     if (visible) {

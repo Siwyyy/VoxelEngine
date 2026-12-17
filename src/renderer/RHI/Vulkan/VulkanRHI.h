@@ -26,7 +26,7 @@ namespace voxl
             VulkanRHI(const VulkanRHI&)            = delete;
             VulkanRHI& operator=(const VulkanRHI&) = delete;
 
-            [[nodiscard]] Result<void> init(GLFWwindow* window = nullptr) override;
+            [[nodiscard]] Result<void> init(GLFWwindow* window) override;
             void shutdown() override;
             void waitIdle() override;
 
