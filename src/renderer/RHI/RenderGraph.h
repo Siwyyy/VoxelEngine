@@ -228,7 +228,8 @@ namespace voxl
                 uint64_t size = 0u;
             };
 
-            void destroyActiveTransientResources();
+            void destroyTransientResourcesForSlot(uint32_t frameSlot);
+            void destroyAllTransientResources();
             [[nodiscard]] Result<void> validatePassUsages() const;
             void buildAdjacencyLists(std::vector<std::vector<RGPassHandle>>& adj,
                                      std::vector<std::vector<RGPassHandle>>& reverseAdj,
@@ -254,8 +255,8 @@ namespace voxl
             std::vector<VkImageMemoryBarrier2> m_finalImageBarriers;
             std::vector<VkBufferMemoryBarrier2> m_finalBufferBarriers;
 
-            std::vector<TextureHandle> m_transientTextureHandles;
-            std::vector<BufferHandle> m_transientBufferHandles;
+            std::array<std::vector<TextureHandle>, MAX_FRAMES_IN_FLIGHT> m_transientTextureHandles;
+            std::array<std::vector<BufferHandle>, MAX_FRAMES_IN_FLIGHT> m_transientBufferHandles;
 
             std::array<std::unordered_map<HeapPoolKey, CachedHeap, HeapPoolKeyHash>, MAX_FRAMES_IN_FLIGHT> m_frameHeapPools;
             uint32_t m_currentFrameSlot = 0u;

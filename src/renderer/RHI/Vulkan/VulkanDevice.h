@@ -94,6 +94,7 @@ namespace voxl
             [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& getRTProperties() const { return m_rtProperties; }
             [[nodiscard]] const VkPhysicalDeviceAccelerationStructurePropertiesKHR& getASProperties() const { return m_asProperties; }
             [[nodiscard]] VkDeviceAddress getBufferDeviceAddress(BufferHandle handle) const override;
+            [[nodiscard]] VkDeviceAddress getVkBufferDeviceAddress(VkBuffer buffer) const;
             [[nodiscard]] Result<AccelerationStructureHandle> createAccelerationStructure(const AccelerationStructureDesc& desc) override;
             void destroyAccelerationStructure(AccelerationStructureHandle handle) override;
             [[nodiscard]] VkDeviceAddress getAccelerationStructureDeviceAddress(AccelerationStructureHandle handle) const override;

@@ -56,10 +56,11 @@ namespace voxl
 
         struct MemoryHeapDesc
         {
-            uint64_t sizeInBytes  = 0u;
-            MemoryType memoryType = MemoryType::DeviceLocal;
-            uint32_t nodeMask     = 1u;
-            const char* debugName = nullptr;
+            uint64_t sizeInBytes    = 0u;
+            MemoryType memoryType   = MemoryType::DeviceLocal;
+            uint32_t memoryTypeBits = 0xFFFFFFFFu;
+            uint32_t nodeMask       = 1u;
+            const char* debugName   = nullptr;
         };
 
         struct BufferDesc

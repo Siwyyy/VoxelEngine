@@ -343,5 +343,110 @@ namespace voxl
 
             return pipeline;
         }
+
+        Result<VkPipeline> createVoxelGITriangleRayTracingPipeline(VulkanDevice* device,
+                                                                   VkPipelineLayout layout,
+                                                                   VkShaderModule raygenModule,
+                                                                   VkShaderModule missModule,
+                                                                   VkShaderModule closestHitModule,
+                                                                   uint32_t maxRecursionDepth)
+        {
+            if (device == nullptr || !device->isRayTracingSupported())
+            {
+                return std::unexpected(RHIError::NotSupported);
+            }
+
+            if (layout == VK_NULL_HANDLE || raygenModule == VK_NULL_HANDLE || missModule == VK_NULL_HANDLE || closestHitModule == VK_NULL_HANDLE)
+            {
+                return std::unexpected(RHIError::ValidationFailed);
+            }
+
+            const VulkanRTFunctions& rtFuncs = device->getRTFunctions();
+            if (rtFuncs.vkCreateRayTracingPipelinesKHR == nullptr)
+            {
+                return std::unexpected(RHIError::NotSupported);
+            }
+
+            const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& rtProps = device->getRTProperties();
+            const uint32_t maxSupportedDepth                               = std::max(1u, rtProps.maxRayRecursionDepth);
+            const uint32_t clampedRecursionDepth                           = std::clamp(maxRecursionDepth, 1u, maxSupportedDepth);
+
+            const std::array<VkPipelineShaderStageCreateInfo, 3u> stages{{
+                {
+                    .sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                    .stage  = VK_SHADER_STAGE_RAYGEN_BIT_KHR,
+                    .module = raygenModule,
+                    .pName  = "main",
+                },
+                {
+                    .sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                    .stage  = VK_SHADER_STAGE_MISS_BIT_KHR,
+                    .module = missModule,
+                    .pName  = "main",
+                },
+                {
+                    .sType  = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                    .stage  = VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR,
+                    .module = closestHitModule,
+                    .pName  = "main",
+                },
+            }};
+
+            // Group 0: RayGen (general)
+            // Group 1: Miss (general)
+            // Group 2: Triangles HitGroup (closestHit on MegaBuffer voxel triangles)
+            const std::array<VkRayTracingShaderGroupCreateInfoKHR, 3u> groups{{
+                {
+                    .sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+                    .type               = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR,
+                    .generalShader      = 0u,
+                    .closestHitShader   = VK_SHADER_UNUSED_KHR,
+                    .anyHitShader       = VK_SHADER_UNUSED_KHR,
+                    .intersectionShader = VK_SHADER_UNUSED_KHR,
+                },
+                {
+                    .sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+                    .type               = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR,
+                    .generalShader      = 1u,
+                    .closestHitShader   = VK_SHADER_UNUSED_KHR,
+                    .anyHitShader       = VK_SHADER_UNUSED_KHR,
+                    .intersectionShader = VK_SHADER_UNUSED_KHR,
+                },
+                {
+                    .sType              = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR,
+                    .type               = VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR,
+                    .generalShader      = VK_SHADER_UNUSED_KHR,
+                    .closestHitShader   = 2u,
+                    .anyHitShader       = VK_SHADER_UNUSED_KHR,
+                    .intersectionShader = VK_SHADER_UNUSED_KHR,
+                },
+            }};
+
+            const VkRayTracingPipelineCreateInfoKHR pipelineInfo{
+                .sType                        = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR,
+                .stageCount                   = static_cast<uint32_t>(stages.size()),
+                .pStages                      = stages.data(),
+                .groupCount                   = static_cast<uint32_t>(groups.size()),
+                .pGroups                      = groups.data(),
+                .maxPipelineRayRecursionDepth = clampedRecursionDepth,
+                .layout                       = layout,
+            };
+
+            VkPipeline pipeline   = VK_NULL_HANDLE;
+            const VkResult result = rtFuncs.vkCreateRayTracingPipelinesKHR(
+                device->getVkDevice(),
+                VK_NULL_HANDLE,
+                VK_NULL_HANDLE,
+                1u,
+                &pipelineInfo,
+                nullptr,
+                &pipeline);
+            if (result != VK_SUCCESS || pipeline == VK_NULL_HANDLE)
+            {
+                return std::unexpected(RHIError::InitializationFailed);
+            }
+
+            return pipeline;
+        }
     } // namespace rhi
 } // namespace voxl

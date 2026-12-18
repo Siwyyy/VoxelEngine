@@ -14,26 +14,12 @@ namespace voxl
         void update(float deltaTime);
 
         [[nodiscard]] glm::mat4 getViewMatrix() const;
-        [[nodiscard]] glm::vec3 getPosition() const
-        {
-            return m_position;
-        }
-        [[nodiscard]] glm::vec3 getFront() const
-        {
-            return m_front;
-        }
-        [[nodiscard]] float getYaw() const
-        {
-            return m_yaw;
-        }
-        [[nodiscard]] float getPitch() const
-        {
-            return m_pitch;
-        }
-        void setPosition(const glm::vec3& pos)
-        {
-            m_position = pos;
-        }
+        [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
+        [[nodiscard]] glm::vec3 getFront() const { return m_front; }
+        [[nodiscard]] float getYaw() const { return m_yaw; }
+        [[nodiscard]] float getPitch() const { return m_pitch; }
+
+        void setPosition(const glm::vec3& pos) { m_position = pos; }
 
         void setRotation(const float yaw, const float pitch)
         {

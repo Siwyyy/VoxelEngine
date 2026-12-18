@@ -26,6 +26,15 @@ namespace voxl
 
         static_assert(sizeof(VoxelAABB) == sizeof(VkAabbPositionsKHR), "VoxelAABB must match VkAabbPositionsKHR size");
 
+        struct TriangleMeshSlice
+        {
+            VkDeviceAddress vertexAddress = 0u;
+            VkDeviceAddress indexAddress  = 0u;
+            uint32_t vertexStride         = 0u;
+            uint32_t maxVertex            = 0u;
+            uint32_t primitiveCount       = 0u;
+        };
+
         struct ChunkASInstance
         {
             AccelerationStructureHandle blasHandle{};
@@ -96,6 +105,11 @@ namespace voxl
             [[nodiscard]] Result<ASBuildResult> buildBLAS(
                 VkCommandBuffer cmdBuffer,
                 std::span<const VoxelAABB> aabbs,
+                VkBuildAccelerationStructureFlagsKHR buildFlags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
+                const char* debugName                           = nullptr) const;
+            [[nodiscard]] Result<ASBuildResult> buildTriangleBLAS(
+                VkCommandBuffer cmdBuffer,
+                std::span<const TriangleMeshSlice> slices,
                 VkBuildAccelerationStructureFlagsKHR buildFlags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
                 const char* debugName                           = nullptr) const;
             [[nodiscard]] Result<ASBuildResult> buildTLAS(

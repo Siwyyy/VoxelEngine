@@ -371,6 +371,130 @@ namespace voxl
             return result;
         }
 
+        Result<ASBuildResult> VulkanAccelerationStructureBuilder::buildTriangleBLAS(
+            VkCommandBuffer cmdBuffer,
+            std::span<const TriangleMeshSlice> slices,
+            VkBuildAccelerationStructureFlagsKHR buildFlags,
+            const char* debugName) const
+        {
+            if (m_device == nullptr || cmdBuffer == VK_NULL_HANDLE || slices.empty())
+            {
+                return std::unexpected(RHIError::InvalidHandle);
+            }
+            if (!m_device->isRayTracingSupported())
+            {
+                return std::unexpected(RHIError::NotSupported);
+            }
+
+            const auto& rtFuncs = m_device->getRTFunctions();
+            if (rtFuncs.vkGetAccelerationStructureBuildSizesKHR == nullptr ||
+                rtFuncs.vkCmdBuildAccelerationStructuresKHR == nullptr)
+            {
+                return std::unexpected(RHIError::NotSupported);
+            }
+
+            std::vector<VkAccelerationStructureGeometryKHR> geometries;
+            std::vector<uint32_t> maxPrimitiveCounts;
+            std::vector<VkAccelerationStructureBuildRangeInfoKHR> rangeInfos;
+            geometries.reserve(slices.size());
+            maxPrimitiveCounts.reserve(slices.size());
+            rangeInfos.reserve(slices.size());
+
+            for (const TriangleMeshSlice& slice : slices)
+            {
+                if (slice.vertexAddress == 0u || slice.indexAddress == 0u || slice.vertexStride == 0u || slice.primitiveCount == 0u)
+                {
+                    continue;
+                }
+
+                VkAccelerationStructureGeometryTrianglesDataKHR trianglesData{
+                    .sType        = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
+                    .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT,
+                    .vertexStride = slice.vertexStride,
+                    .maxVertex    = slice.maxVertex,
+                    .indexType    = VK_INDEX_TYPE_UINT32,
+                };
+                trianglesData.vertexData.deviceAddress = slice.vertexAddress;
+                trianglesData.indexData.deviceAddress  = slice.indexAddress;
+
+                VkAccelerationStructureGeometryKHR geometry{
+                    .sType        = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
+                    .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
+                    .flags        = VK_GEOMETRY_OPAQUE_BIT_KHR,
+                };
+                geometry.geometry.triangles = trianglesData;
+
+                geometries.push_back(geometry);
+                maxPrimitiveCounts.push_back(slice.primitiveCount);
+                rangeInfos.push_back(VkAccelerationStructureBuildRangeInfoKHR{
+                    .primitiveCount  = slice.primitiveCount,
+                    .primitiveOffset = 0u,
+                    .firstVertex     = 0u,
+                    .transformOffset = 0u,
+                });
+            }
+
+            if (geometries.empty())
+            {
+                return std::unexpected(RHIError::InvalidHandle);
+            }
+
+            VkAccelerationStructureBuildGeometryInfoKHR buildInfo{
+                .sType         = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+                .type          = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                .flags         = buildFlags,
+                .mode          = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+                .geometryCount = static_cast<uint32_t>(geometries.size()),
+                .pGeometries   = geometries.data(),
+            };
+
+            VkAccelerationStructureBuildSizesInfoKHR buildSizes{
+                .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR,
+            };
+            rtFuncs.vkGetAccelerationStructureBuildSizesKHR(
+                m_device->getVkDevice(),
+                VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+                &buildInfo,
+                maxPrimitiveCounts.data(),
+                &buildSizes);
+
+            ASBuildResult result{};
+            auto blasRes = m_device->createAccelerationStructure(AccelerationStructureDesc{
+                .type      = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
+                .size      = buildSizes.accelerationStructureSize,
+                .debugName = debugName,
+            });
+            if (!blasRes.has_value())
+            {
+                return std::unexpected(blasRes.error());
+            }
+            result.accelerationStructure = blasRes.value();
+
+            const uint64_t scratchSize = std::max<uint64_t>(buildSizes.buildScratchSize, 1u);
+            auto scratchRes            = createScratchBuffer(scratchSize, "TriangleBLAS_Scratch");
+            if (!scratchRes.has_value())
+            {
+                destroyBuildResult(result);
+                return std::unexpected(scratchRes.error());
+            }
+            result.scratchBuffer = scratchRes.value();
+
+            const VkDeviceAddress scratchAddress  = getAlignedScratchAddress(result.scratchBuffer);
+            const VkAccelerationStructureKHR blas = m_device->getVkAccelerationStructure(result.accelerationStructure);
+            if (scratchAddress == 0u || blas == VK_NULL_HANDLE)
+            {
+                destroyBuildResult(result);
+                return std::unexpected(RHIError::InvalidHandle);
+            }
+
+            buildInfo.dstAccelerationStructure  = blas;
+            buildInfo.scratchData.deviceAddress = scratchAddress;
+
+            const VkAccelerationStructureBuildRangeInfoKHR* pRangeInfos = rangeInfos.data();
+            rtFuncs.vkCmdBuildAccelerationStructuresKHR(cmdBuffer, 1u, &buildInfo, &pRangeInfos);
+            return result;
+        }
+
         Result<ASBuildResult> VulkanAccelerationStructureBuilder::buildTLAS(
             VkCommandBuffer cmdBuffer,
             std::span<const ChunkASInstance> instances,

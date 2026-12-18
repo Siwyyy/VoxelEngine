@@ -17,7 +17,9 @@
 #include "RHI/ResourceHandle.h"
 #include "RHI/Vulkan/VulkanBindless.h"
 #include "RHI/Vulkan/VulkanRHI.h"
+#include "RenderSettings.h"
 #include "passes/GpuCullingPass.h"
+#include "passes/PostProcessPass.h"
 #include "passes/VoxelGIPass.h"
 #include "world/Chunk.h"
 
@@ -28,6 +30,8 @@ namespace voxl
     class Renderer
     {
     public:
+        static constexpr VkFormat HDR_COLOR_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
+
         Renderer();
         ~Renderer();
 
@@ -50,6 +54,9 @@ namespace voxl
         [[nodiscard]] float getGpuFrameTime() const { return m_gpuFrameTime; }
         [[nodiscard]] bool isRayTracingEnabled() const { return m_voxelGIPass.isEnabled(); }
 
+        [[nodiscard]] const RenderSettings& getSettings() const { return m_settings; }
+        [[nodiscard]] RenderSettings& getSettingsMutable() { return m_settings; }
+
         [[nodiscard]] MegaBuffer* getMegaVertexBuffer() const { return m_megaVertexBuffer.get(); }
         [[nodiscard]] MegaBuffer* getMegaIndexBuffer() const { return m_megaIndexBuffer.get(); }
 
@@ -57,20 +64,18 @@ namespace voxl
         struct alignas(16) GraphicsPushConstants
         {
             glm::mat4 mvp{1.0f};
-            glm::vec2 invViewportSize{0.0f, 0.0f};
-            uint32_t rtEnabled  = 0u;
-            float giBlendFactor = 0.45f;
+            glm::mat4 model{1.0f};
         };
-        static_assert(sizeof(GraphicsPushConstants) == 80u, "GraphicsPushConstants must match shader push_constant layout");
+        static_assert(sizeof(GraphicsPushConstants) == 128u, "GraphicsPushConstants must fit in Vulkan 128-byte minimum push constant limit");
 
         void createDepthResources();
         void destroyDepthResources();
         void createQueryPool();
-        void createGraphicsPipeline(VkFormat swapchainFormat);
-        void destroyGraphicsPipeline();
+        void createGraphicsPipelines();
+        void destroyGraphicsPipelines();
         void createFallbackGIResources();
         void destroyFallbackGIResources();
-        void updateGraphicsDescriptorSet();
+        void updateGraphicsDescriptorSets();
 
         void recordCommandBuffer(rhi::IGraphicsCommandList* cmdList,
                                  uint32_t frameIndex,
@@ -89,7 +94,7 @@ namespace voxl
         rhi::VulkanDevice* m_device = nullptr;
         rhi::SwapchainHandle m_swapchainHandle{};
 
-        rhi::TextureHandle m_depthTextureHandle{};
+        std::array<rhi::TextureHandle, MAX_FRAMES_IN_FLIGHT> m_depthTextureHandles{};
         VkFormat m_depthFormat = VK_FORMAT_UNDEFINED;
 
         std::unique_ptr<rhi::RenderGraph> m_renderGraph;
@@ -97,10 +102,15 @@ namespace voxl
 
         VkDescriptorSetLayout m_graphicsDescriptorSetLayout = VK_NULL_HANDLE;
         VkDescriptorPool m_graphicsDescriptorPool           = VK_NULL_HANDLE;
-        VkDescriptorSet m_graphicsDescriptorSet             = VK_NULL_HANDLE;
-        VkPipelineLayout m_graphicsPipelineLayout           = VK_NULL_HANDLE;
+        std::array<VkDescriptorSet, MAX_FRAMES_IN_FLIGHT> m_graphicsDescriptorSets{};
+        std::array<rhi::BufferHandle, MAX_FRAMES_IN_FLIGHT> m_sceneLightingBuffers{};
+        std::array<void*, MAX_FRAMES_IN_FLIGHT> m_sceneLightingMapped{};
+
+        VkPipelineLayout m_graphicsPipelineLayout = VK_NULL_HANDLE;
         rhi::FuturePipelineHandle m_graphicsPipelineHandle{};
         VkPipeline m_resolvedGraphicsPipeline = VK_NULL_HANDLE;
+        rhi::FuturePipelineHandle m_skyPipelineHandle{};
+        VkPipeline m_resolvedSkyPipeline = VK_NULL_HANDLE;
 
         rhi::TextureHandle m_fallbackGITextureHandle{};
         VkSampler m_fallbackGISampler = VK_NULL_HANDLE;
@@ -116,8 +126,11 @@ namespace voxl
         uint32_t m_megaVertexBindlessIndex = rhi::VulkanBindless::INVALID_BINDLESS_INDEX;
         uint32_t m_megaIndexBindlessIndex  = rhi::VulkanBindless::INVALID_BINDLESS_INDEX;
 
+        RenderSettings m_settings{};
+
         GpuCullingPass m_gpuCullingPass;
         VoxelGIPass m_voxelGIPass;
+        PostProcessPass m_postProcessPass;
         ImGuiLayer m_imguiLayer;
     };
 } // namespace voxl

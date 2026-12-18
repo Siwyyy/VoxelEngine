@@ -50,5 +50,12 @@ namespace voxl
                                                                          VkShaderModule intersectionModule,
                                                                          VkShaderModule closestHitModule,
                                                                          uint32_t maxRecursionDepth = 2u);
+
+        [[nodiscard]] Result<VkPipeline> createVoxelGITriangleRayTracingPipeline(VulkanDevice* device,
+                                                                                 VkPipelineLayout layout,
+                                                                                 VkShaderModule raygenModule,
+                                                                                 VkShaderModule missModule,
+                                                                                 VkShaderModule closestHitModule,
+                                                                                 uint32_t maxRecursionDepth = 2u);
     } // namespace rhi
 } // namespace voxl

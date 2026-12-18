@@ -2,29 +2,21 @@
 #extension GL_EXT_ray_tracing : require
 
 /*
- * Voxel GI Ray Tracing - Ray Generation Shader
+ * Voxel RT Shadows & GI - Ray Generation Shader (Hardware Triangle BLAS)
  *
  * Descriptor Set Layout (set = 0):
- *   binding 0 : accelerationStructureEXT topLevelAS     (rgen)
- *   binding 1 : image2D (rgba16f)          giOutputImage  (rgen)
- *   binding 2 : RayTracingParamsUBO        ubo            (rgen, rmiss, rchit)
- *   binding 3 : readonly SSBO VoxelAABB[]  voxelAABBs     (rint) - 24-byte stride matching VkAabbPositionsKHR
+ *   binding 0 : accelerationStructureEXT topLevelAS         (rgen)
+ *   binding 1 : image2D (rgba16f)          giOutputImage    (rgen) - rgb = indirect GI, a = sun shadow visibility
+ *   binding 2 : RayTracingParamsUBO        ubo              (rgen, rmiss, rchit)
+ *   binding 3 : readonly SSBO GeoOffset[]  geoOffsets       (rchit)
+ *   binding 4 : readonly SSBO float[]      megaVertices     (rchit)
+ *   binding 5 : readonly SSBO uint[]       megaIndices      (rchit)
  */
 
 struct RayPayload {
-    vec3 radiance;
+    vec3 albedo;
     vec3 normal;
     float hitDistance;
-    uint depth;
-};
-
-struct VoxelAABB {
-    float minX;
-    float minY;
-    float minZ;
-    float maxX;
-    float maxY;
-    float maxZ;
 };
 
 layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
@@ -44,6 +36,12 @@ layout(set = 0, binding = 2) uniform RayTracingParamsUBO {
 
 layout(location = 0) rayPayloadEXT RayPayload payload;
 
+void buildOrthonormalBasis(vec3 n, out vec3 t, out vec3 b) {
+    vec3 up = (abs(n.y) < 0.95) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    t = normalize(cross(up, n));
+    b = cross(n, t);
+}
+
 void main() {
     const vec2 pixelCenter = vec2(gl_LaunchIDEXT.xy) + vec2(0.5);
     const vec2 inUV = pixelCenter / vec2(gl_LaunchSizeEXT.xy);
@@ -55,12 +53,12 @@ void main() {
     vec3 rayDir = normalize(direction.xyz);
 
     const float tMin = 0.001;
-    const float tMax = 1000.0;
+    const float tMax = 250.0;
 
-    payload.radiance = vec3(0.0);
-    payload.normal = vec3(0.0);
+    // 1. Primary visibility ray against exact MegaBuffer voxel triangles
+    payload.albedo = vec3(0.0);
+    payload.normal = vec3(0.0, 1.0, 0.0);
     payload.hitDistance = -1.0;
-    payload.depth = 0u;
 
     traceRayEXT(
         topLevelAS,
@@ -76,42 +74,79 @@ void main() {
         0
     );
 
-    vec3 finalColor = payload.radiance;
+    if (payload.hitDistance < 0.0) {
+        imageStore(giOutputImage, ivec2(gl_LaunchIDEXT.xy), vec4(ubo.skyColor.rgb, 1.0));
+        return;
+    }
 
-    // Secondary shadow / sky GI ray (recursion depth <= 2)
-    if (payload.hitDistance > 0.0 && payload.depth < 1u) {
-        vec3 primaryRadiance = payload.radiance;
-        vec3 hitNormal = normalize(payload.normal);
-        vec3 hitPos = origin.xyz + rayDir * payload.hitDistance;
-        vec3 sunDir = normalize(ubo.sunDirection.xyz);
+    vec3 hitNormal = normalize(payload.normal);
+    vec3 hitPos = origin.xyz + rayDir * payload.hitDistance;
+    vec3 rayOriginBias = hitPos + hitNormal * 0.0025;
+    vec3 sunDir = normalize(ubo.sunDirection.xyz);
 
-        payload.radiance = vec3(0.0);
-        payload.normal = vec3(0.0);
-        payload.hitDistance = -1.0;
-        payload.depth = 1u;
-
+    // 2. Exact hardware RT shadow ray toward active light (sun / moon)
+    float shadowVisibility = 0.0;
+    if (dot(hitNormal, sunDir) > 0.001) {
+        // Initialize hitDistance > 0; SkipClosestHit keeps it > 0 on hit, Miss sets it to -1.0
+        payload.hitDistance = 1.0;
         traceRayEXT(
             topLevelAS,
-            gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT,
+            gl_RayFlagsOpaqueEXT | gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT,
             0xFFu,
             0u,
             0u,
             0u,
-            hitPos + hitNormal * 0.002,
-            tMin,
+            rayOriginBias,
+            0.001,
             sunDir,
-            tMax,
+            150.0,
+            0
+        );
+        shadowVisibility = (payload.hitDistance < 0.0) ? 1.0 : 0.0;
+    }
+
+    // 3. Deterministic 2-ray 1-bounce GI / Ambient Occlusion (zero temporal noise or flicker)
+    vec3 tangent;
+    vec3 bitangent;
+    buildOrthonormalBasis(hitNormal, tangent, bitangent);
+
+    const vec3 bounceDirs[2] = vec3[](
+        normalize(hitNormal * 0.80 + tangent * 0.42 + bitangent * 0.42),
+        normalize(hitNormal * 0.80 - tangent * 0.42 - bitangent * 0.42)
+    );
+
+    vec3 indirectGI = vec3(0.0);
+    for (int i = 0; i < 2; ++i) {
+        payload.albedo = vec3(0.0);
+        payload.normal = vec3(0.0, 1.0, 0.0);
+        payload.hitDistance = -1.0;
+
+        traceRayEXT(
+            topLevelAS,
+            gl_RayFlagsOpaqueEXT,
+            0xFFu,
+            0u,
+            0u,
+            0u,
+            rayOriginBias,
+            0.001,
+            bounceDirs[i],
+            4.0,
             0
         );
 
-        // If the shadow ray hit geometry, attenuate direct sun and keep sky GI ambient
-        if (payload.hitDistance >= 0.0) {
-            vec3 skyGI = ubo.skyColor.rgb * (0.30 + 0.25 * max(hitNormal.y, 0.0));
-            finalColor = mix(primaryRadiance * 0.25, skyGI, 0.5);
+        if (payload.hitDistance < 0.0) {
+            // Unoccluded sky hemisphere contribution
+            indirectGI += ubo.skyColor.rgb * 0.85;
         } else {
-            finalColor = primaryRadiance;
+            // 1-bounce color bleeding + close-range ambient occlusion attenuation
+            float bounceNdotL = max(dot(normalize(payload.normal), sunDir), 0.0);
+            float aoFade = clamp(payload.hitDistance / 1.5, 0.20, 1.0);
+            vec3 bounceRadiance = payload.albedo * (0.25 + 0.75 * bounceNdotL) * 0.90;
+            indirectGI += bounceRadiance * aoFade;
         }
     }
+    indirectGI *= 0.5;
 
-    imageStore(giOutputImage, ivec2(gl_LaunchIDEXT.xy), vec4(finalColor, 1.0));
+    imageStore(giOutputImage, ivec2(gl_LaunchIDEXT.xy), vec4(indirectGI, shadowVisibility));
 }

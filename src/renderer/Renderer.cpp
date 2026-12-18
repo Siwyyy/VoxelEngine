@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <print>
 #include <stdexcept>
 #include <vector>
@@ -67,19 +68,23 @@ namespace voxl
         }
 
         createFallbackGIResources();
-        createGraphicsPipeline(swapchain->getFormat());
+        createGraphicsPipelines();
         createQueryPool();
 
         constexpr VkDeviceSize vertexMegaSize = 512ULL * 1024u * 1024u; // 512 MB
         constexpr VkDeviceSize indexMegaSize  = 256ULL * 1024u * 1024u; // 256 MB
-        m_megaVertexBuffer                    = std::make_unique<MegaBuffer>(
-            getAllocator(),
-            vertexMegaSize,
-            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-        m_megaIndexBuffer = std::make_unique<MegaBuffer>(
-            getAllocator(),
-            indexMegaSize,
-            VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        VkBufferUsageFlags vertexUsage        = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        VkBufferUsageFlags indexUsage         = VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+        if (m_device->isRayTracingSupported())
+        {
+            constexpr VkBufferUsageFlags rtBuildUsage =
+                VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+            vertexUsage |= rtBuildUsage;
+            indexUsage |= rtBuildUsage;
+        }
+        m_megaVertexBuffer = std::make_unique<MegaBuffer>(getAllocator(), vertexMegaSize, vertexUsage);
+        m_megaIndexBuffer  = std::make_unique<MegaBuffer>(getAllocator(), indexMegaSize, indexUsage);
 
         if (rhi::VulkanBindless* bindless = m_device->getBindlessHeap(); bindless != nullptr)
         {
@@ -90,11 +95,13 @@ namespace voxl
         m_gpuCullingPass.init(m_device, m_pipelineManager.get());
 
         const VkExtent2D initialExtent = swapchain->isOccluded() ? VkExtent2D{0u, 0u} : swapchain->getExtent();
-        m_voxelGIPass.init(m_device, initialExtent);
-        updateGraphicsDescriptorSet();
+        m_voxelGIPass.init(m_device, initialExtent, m_megaVertexBuffer->getBuffer(), m_megaIndexBuffer->getBuffer());
+        updateGraphicsDescriptorSets();
 
-        const VkFormat colorFormat = swapchain->getFormat();
-        const uint32_t imageCount  = std::max(MAX_FRAMES_IN_FLIGHT, swapchain->getImageCount());
+        const VkFormat swapchainFormat = swapchain->getFormat();
+        m_postProcessPass.init(m_device, m_pipelineManager.get(), swapchainFormat);
+
+        const uint32_t imageCount = std::max(MAX_FRAMES_IN_FLIGHT, swapchain->getImageCount());
         m_imguiLayer.init(ImGuiInitInfo{
             .window              = window,
             .instance            = m_rhi->getVkInstance(),
@@ -104,11 +111,11 @@ namespace voxl
             .graphicsQueue       = m_device->getGraphicsQueue(),
             .minImageCount       = MAX_FRAMES_IN_FLIGHT,
             .imageCount          = imageCount,
-            .colorFormat         = colorFormat,
-            .depthFormat         = m_depthFormat,
+            .colorFormat         = swapchainFormat,
+            .depthFormat         = VK_FORMAT_UNDEFINED,
         });
 
-        std::println("Success: VulkanRHI, RenderGraph, AsyncPipelineManager, Bindless, GPU Culling, and Ray Tracing ({}) initialized!",
+        std::println("Success: VulkanRHI, RenderGraph (HDR + ACES PostProcess), AsyncPipelineManager, Bindless, GPU Culling, and Ray Tracing ({}) initialized!",
                      m_voxelGIPass.isEnabled() ? "Enabled" : "Unavailable/Fallback");
     }
 
@@ -139,7 +146,8 @@ namespace voxl
             m_pipelineManager.reset();
         }
 
-        destroyGraphicsPipeline();
+        m_postProcessPass.cleanup();
+        destroyGraphicsPipelines();
         destroyFallbackGIResources();
         m_gpuCullingPass.cleanup();
 
@@ -219,7 +227,7 @@ namespace voxl
             if (swapchain != nullptr)
             {
                 m_voxelGIPass.onResize(swapchain->getExtent());
-                updateGraphicsDescriptorSet();
+                updateGraphicsDescriptorSets();
             }
 
             m_firstFrame.fill(true);
@@ -338,30 +346,39 @@ namespace voxl
             return;
         }
 
-        const rhi::TextureDesc depthDesc{
-            .width      = extent.width,
-            .height     = extent.height,
-            .mipLevels  = 1u,
-            .format     = m_depthFormat,
-            .usage      = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
-            .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
-            .debugName  = "DepthBuffer",
-        };
-
-        const auto depthRes = m_device->createTexture(depthDesc);
-        if (!depthRes.has_value())
+        for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
         {
-            throw std::runtime_error("Failed to create depth resources!");
+            const rhi::TextureDesc depthDesc{
+                .width      = extent.width,
+                .height     = extent.height,
+                .mipLevels  = 1u,
+                .format     = m_depthFormat,
+                .usage      = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT,
+                .debugName  = "DepthBuffer",
+            };
+
+            const auto depthRes = m_device->createTexture(depthDesc);
+            if (!depthRes.has_value())
+            {
+                throw std::runtime_error("Failed to create depth resources!");
+            }
+            m_depthTextureHandles[i] = depthRes.value();
         }
-        m_depthTextureHandle = depthRes.value();
     }
 
     void Renderer::destroyDepthResources()
     {
-        if (m_device != nullptr && m_depthTextureHandle.isValid())
+        if (m_device != nullptr)
         {
-            m_device->destroyTexture(m_depthTextureHandle);
-            m_depthTextureHandle = {};
+            for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
+            {
+                if (m_depthTextureHandles[i].isValid())
+                {
+                    m_device->destroyTexture(m_depthTextureHandles[i]);
+                    m_depthTextureHandles[i] = {};
+                }
+            }
         }
     }
 
@@ -437,21 +454,29 @@ namespace voxl
         m_fallbackGITransitioned = false;
     }
 
-    void Renderer::createGraphicsPipeline(VkFormat swapchainFormat)
+    void Renderer::createGraphicsPipelines()
     {
         const VkDevice vkDevice = getDevice();
 
-        constexpr VkDescriptorSetLayoutBinding giBinding{
-            .binding         = 0u,
-            .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1u,
-            .stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT,
+        constexpr std::array<VkDescriptorSetLayoutBinding, 2u> sceneBindings = {
+            VkDescriptorSetLayoutBinding{
+                .binding         = 0u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .descriptorCount = 1u,
+                .stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT,
+            },
+            VkDescriptorSetLayoutBinding{
+                .binding         = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = 1u,
+                .stageFlags      = VK_SHADER_STAGE_FRAGMENT_BIT,
+            },
         };
 
         const VkDescriptorSetLayoutCreateInfo setLayoutInfo{
             .sType        = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-            .bindingCount = 1u,
-            .pBindings    = &giBinding,
+            .bindingCount = static_cast<uint32_t>(sceneBindings.size()),
+            .pBindings    = sceneBindings.data(),
         };
 
         if (vkCreateDescriptorSetLayout(vkDevice, &setLayoutInfo, nullptr, &m_graphicsDescriptorSetLayout) != VK_SUCCESS)
@@ -459,16 +484,22 @@ namespace voxl
             throw std::runtime_error("Failed to create graphics descriptor set layout!");
         }
 
-        constexpr VkDescriptorPoolSize poolSize{
-            .type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1u,
+        constexpr std::array<VkDescriptorPoolSize, 2u> poolSizes = {
+            VkDescriptorPoolSize{
+                .type            = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                .descriptorCount = MAX_FRAMES_IN_FLIGHT,
+            },
+            VkDescriptorPoolSize{
+                .type            = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .descriptorCount = MAX_FRAMES_IN_FLIGHT,
+            },
         };
 
         const VkDescriptorPoolCreateInfo poolInfo{
             .sType         = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-            .maxSets       = 1u,
-            .poolSizeCount = 1u,
-            .pPoolSizes    = &poolSize,
+            .maxSets       = MAX_FRAMES_IN_FLIGHT,
+            .poolSizeCount = static_cast<uint32_t>(poolSizes.size()),
+            .pPoolSizes    = poolSizes.data(),
         };
 
         if (vkCreateDescriptorPool(vkDevice, &poolInfo, nullptr, &m_graphicsDescriptorPool) != VK_SUCCESS)
@@ -476,20 +507,45 @@ namespace voxl
             throw std::runtime_error("Failed to create graphics descriptor pool!");
         }
 
+        std::array<VkDescriptorSetLayout, MAX_FRAMES_IN_FLIGHT> layouts{};
+        layouts.fill(m_graphicsDescriptorSetLayout);
+
         const VkDescriptorSetAllocateInfo allocInfo{
             .sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool     = m_graphicsDescriptorPool,
-            .descriptorSetCount = 1u,
-            .pSetLayouts        = &m_graphicsDescriptorSetLayout,
+            .descriptorSetCount = MAX_FRAMES_IN_FLIGHT,
+            .pSetLayouts        = layouts.data(),
         };
 
-        if (vkAllocateDescriptorSets(vkDevice, &allocInfo, &m_graphicsDescriptorSet) != VK_SUCCESS)
+        if (vkAllocateDescriptorSets(vkDevice, &allocInfo, m_graphicsDescriptorSets.data()) != VK_SUCCESS)
         {
-            throw std::runtime_error("Failed to allocate graphics descriptor set!");
+            throw std::runtime_error("Failed to allocate graphics descriptor sets!");
+        }
+
+        for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
+        {
+            const auto uboRes = m_device->createBuffer(rhi::BufferDesc{
+                .size       = sizeof(SceneLightingUBO),
+                .usage      = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memoryType = rhi::MemoryType::HostVisible,
+                .mapped     = true,
+                .debugName  = "SceneLightingUBO",
+            });
+            if (!uboRes.has_value())
+            {
+                throw std::runtime_error("Failed to create SceneLightingUBO buffer!");
+            }
+            m_sceneLightingBuffers[i] = uboRes.value();
+            m_sceneLightingMapped[i]  = m_device->getMappedBufferData(m_sceneLightingBuffers[i]);
+            if (m_sceneLightingMapped[i] != nullptr)
+            {
+                constexpr SceneLightingUBO defaultUbo{};
+                std::memcpy(m_sceneLightingMapped[i], &defaultUbo, sizeof(SceneLightingUBO));
+            }
         }
 
         constexpr VkPushConstantRange gfxPushConstant{
-            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
             .offset     = 0u,
             .size       = sizeof(GraphicsPushConstants),
         };
@@ -507,6 +563,7 @@ namespace voxl
             throw std::runtime_error("Failed to create graphics pipeline layout!");
         }
 
+        // 1. Main Voxel HDR Geometry Pipeline
         const auto vertexBinding    = Vertex::getBindingDescription();
         const auto vertexAttributes = Vertex::getAttributeDescriptions();
 
@@ -539,17 +596,65 @@ namespace voxl
         };
         gfxDesc.dynamicStates          = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
         gfxDesc.layout                 = m_graphicsPipelineLayout;
-        gfxDesc.colorAttachmentFormats = {swapchainFormat};
+        gfxDesc.colorAttachmentFormats = {HDR_COLOR_FORMAT};
         gfxDesc.depthAttachmentFormat  = m_depthFormat;
-        gfxDesc.debugName              = "VoxelMainGraphicsPipeline";
+        gfxDesc.debugName              = "VoxelMainHDRGraphicsPipeline";
 
         m_graphicsPipelineHandle = m_pipelineManager->compileGraphicsPipelineAsync(std::move(gfxDesc));
+
+        // 2. Procedural Sky HDR Pipeline (fullscreen triangle, depth disabled)
+        rhi::GraphicsPipelineDesc skyDesc{};
+        skyDesc.stages = {
+            rhi::ShaderStageDesc{
+                .stage      = VK_SHADER_STAGE_VERTEX_BIT,
+                .spirvPath  = "shaders/sky.vert.spv",
+                .entryPoint = "main",
+            },
+            rhi::ShaderStageDesc{
+                .stage      = VK_SHADER_STAGE_FRAGMENT_BIT,
+                .spirvPath  = "shaders/sky.frag.spv",
+                .entryPoint = "main",
+            },
+        };
+        skyDesc.topology              = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        skyDesc.cullMode              = VK_CULL_MODE_NONE;
+        skyDesc.frontFace             = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        skyDesc.depthTestEnable       = VK_FALSE;
+        skyDesc.depthWriteEnable      = VK_FALSE;
+        skyDesc.colorBlendAttachments = {
+            VkPipelineColorBlendAttachmentState{
+                .blendEnable    = VK_FALSE,
+                .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+            },
+        };
+        skyDesc.dynamicStates          = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        skyDesc.layout                 = m_graphicsPipelineLayout;
+        skyDesc.colorAttachmentFormats = {HDR_COLOR_FORMAT};
+        skyDesc.depthAttachmentFormat  = m_depthFormat;
+        skyDesc.debugName              = "ProceduralSkyHDRPipeline";
+
+        m_skyPipelineHandle = m_pipelineManager->compileGraphicsPipelineAsync(std::move(skyDesc));
     }
 
-    void Renderer::destroyGraphicsPipeline()
+    void Renderer::destroyGraphicsPipelines()
     {
         m_graphicsPipelineHandle   = {};
         m_resolvedGraphicsPipeline = VK_NULL_HANDLE;
+        m_skyPipelineHandle        = {};
+        m_resolvedSkyPipeline      = VK_NULL_HANDLE;
+
+        if (m_device != nullptr)
+        {
+            for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
+            {
+                if (m_sceneLightingBuffers[i].isValid())
+                {
+                    m_device->destroyBuffer(m_sceneLightingBuffers[i]);
+                    m_sceneLightingBuffers[i] = {};
+                    m_sceneLightingMapped[i]  = nullptr;
+                }
+            }
+        }
 
         const VkDevice vkDevice = getDevice();
         if (vkDevice != VK_NULL_HANDLE)
@@ -563,7 +668,7 @@ namespace voxl
             {
                 vkDestroyDescriptorPool(vkDevice, m_graphicsDescriptorPool, nullptr);
                 m_graphicsDescriptorPool = VK_NULL_HANDLE;
-                m_graphicsDescriptorSet  = VK_NULL_HANDLE;
+                m_graphicsDescriptorSets.fill(VK_NULL_HANDLE);
             }
             if (m_graphicsDescriptorSetLayout != VK_NULL_HANDLE)
             {
@@ -573,51 +678,77 @@ namespace voxl
         }
     }
 
-    void Renderer::updateGraphicsDescriptorSet()
+    void Renderer::updateGraphicsDescriptorSets()
     {
-        if (m_device == nullptr || m_graphicsDescriptorSet == VK_NULL_HANDLE)
+        if (m_device == nullptr)
         {
             return;
         }
 
-        VkImageView imageView = VK_NULL_HANDLE;
-        VkSampler sampler     = VK_NULL_HANDLE;
-
-        if (m_voxelGIPass.isEnabled() &&
-            m_voxelGIPass.getGIImageView() != VK_NULL_HANDLE &&
-            m_voxelGIPass.getGISampler() != VK_NULL_HANDLE)
+        for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
         {
-            imageView = m_voxelGIPass.getGIImageView();
-            sampler   = m_voxelGIPass.getGISampler();
+            if (m_graphicsDescriptorSets[i] == VK_NULL_HANDLE || !m_sceneLightingBuffers[i].isValid())
+            {
+                continue;
+            }
+
+            VkImageView imageView = VK_NULL_HANDLE;
+            VkSampler sampler     = VK_NULL_HANDLE;
+
+            if (m_voxelGIPass.isEnabled() &&
+                m_voxelGIPass.getGIImageView(i) != VK_NULL_HANDLE &&
+                m_voxelGIPass.getGISampler() != VK_NULL_HANDLE)
+            {
+                imageView = m_voxelGIPass.getGIImageView(i);
+                sampler   = m_voxelGIPass.getGISampler();
+            }
+            else if (m_fallbackGITextureHandle.isValid() && m_fallbackGISampler != VK_NULL_HANDLE)
+            {
+                imageView = m_device->getVkImageView(m_fallbackGITextureHandle);
+                sampler   = m_fallbackGISampler;
+            }
+
+            const VkBuffer uboBuffer = m_device->getVkBuffer(m_sceneLightingBuffers[i]);
+            if (imageView == VK_NULL_HANDLE || sampler == VK_NULL_HANDLE || uboBuffer == VK_NULL_HANDLE)
+            {
+                continue;
+            }
+
+            const VkDescriptorImageInfo imageInfo{
+                .sampler     = sampler,
+                .imageView   = imageView,
+                .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            };
+
+            const VkDescriptorBufferInfo uboInfo{
+                .buffer = uboBuffer,
+                .offset = 0u,
+                .range  = sizeof(SceneLightingUBO),
+            };
+
+            const std::array<VkWriteDescriptorSet, 2u> writes = {
+                VkWriteDescriptorSet{
+                    .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet          = m_graphicsDescriptorSets[i],
+                    .dstBinding      = 0u,
+                    .dstArrayElement = 0u,
+                    .descriptorCount = 1u,
+                    .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                    .pImageInfo      = &imageInfo,
+                },
+                VkWriteDescriptorSet{
+                    .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                    .dstSet          = m_graphicsDescriptorSets[i],
+                    .dstBinding      = 1u,
+                    .dstArrayElement = 0u,
+                    .descriptorCount = 1u,
+                    .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                    .pBufferInfo     = &uboInfo,
+                },
+            };
+
+            vkUpdateDescriptorSets(getDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0u, nullptr);
         }
-        else if (m_fallbackGITextureHandle.isValid() && m_fallbackGISampler != VK_NULL_HANDLE)
-        {
-            imageView = m_device->getVkImageView(m_fallbackGITextureHandle);
-            sampler   = m_fallbackGISampler;
-        }
-
-        if (imageView == VK_NULL_HANDLE || sampler == VK_NULL_HANDLE)
-        {
-            return;
-        }
-
-        const VkDescriptorImageInfo imageInfo{
-            .sampler     = sampler,
-            .imageView   = imageView,
-            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-        };
-
-        const VkWriteDescriptorSet write{
-            .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet          = m_graphicsDescriptorSet,
-            .dstBinding      = 0u,
-            .dstArrayElement = 0u,
-            .descriptorCount = 1u,
-            .descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .pImageInfo      = &imageInfo,
-        };
-
-        vkUpdateDescriptorSets(getDevice(), 1u, &write, 0u, nullptr);
     }
 
     void Renderer::recordCommandBuffer(rhi::IGraphicsCommandList* cmdList,
@@ -633,9 +764,9 @@ namespace voxl
         const VkExtent2D swapchainExtent      = swapchain->getExtent();
         const VkImage swapchainImage          = swapchain->getImage(imageIndex);
         const VkImageView swapchainImageView  = swapchain->getImageView(imageIndex);
-        const VkImageView depthImageView      = m_device->getVkImageView(m_depthTextureHandle);
+        const VkImageView depthImageView      = m_device->getVkImageView(m_depthTextureHandles[frameIndex]);
 
-        // Resolve main graphics pipeline (blocking only once if still compiling asynchronously)
+        // Resolve async scene pipelines (blocking only once if still compiling)
         if (m_resolvedGraphicsPipeline == VK_NULL_HANDLE && m_pipelineManager && m_graphicsPipelineHandle.isValid())
         {
             m_resolvedGraphicsPipeline = m_pipelineManager->tryGetPipeline(m_graphicsPipelineHandle);
@@ -647,6 +778,20 @@ namespace voxl
                 }
             }
         }
+
+        if (m_resolvedSkyPipeline == VK_NULL_HANDLE && m_pipelineManager && m_skyPipelineHandle.isValid())
+        {
+            m_resolvedSkyPipeline = m_pipelineManager->tryGetPipeline(m_skyPipelineHandle);
+            if (m_resolvedSkyPipeline == VK_NULL_HANDLE)
+            {
+                if (const auto resolved = m_pipelineManager->resolvePipeline(m_skyPipelineHandle); resolved.has_value())
+                {
+                    m_resolvedSkyPipeline = resolved.value();
+                }
+            }
+        }
+
+        m_gpuCullingPass.setDistanceCulling(m_settings.enableDistanceCulling, m_settings.maxDrawDistance);
 
         const glm::mat4 projOriginal = glm::perspective(glm::radians(45.0f),
                                                         static_cast<float>(swapchainExtent.width) / static_cast<float>(swapchainExtent.height),
@@ -662,6 +807,8 @@ namespace voxl
         const glm::mat4 vp    = proj * viewMatrix;
         const glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(0.05f));
         const glm::mat4 mvp   = vp * model;
+
+        const AtmosphereParams atmosphere = computeAtmosphereParams(m_settings);
 
         cmdList->begin();
 
@@ -722,11 +869,23 @@ namespace voxl
 
         const rhi::RGTextureHandle rgDepth = m_renderGraph->importTexture(
             "DepthBuffer",
-            m_depthTextureHandle,
+            m_depthTextureHandles[frameIndex],
             rhi::ResourceState{
                 .stageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
                 .accessMask = VK_ACCESS_2_NONE,
                 .layout     = VK_IMAGE_LAYOUT_UNDEFINED,
+            });
+
+        const rhi::RGTextureHandle rgSceneHDR = m_renderGraph->createTransientTexture(
+            "SceneHDRColor",
+            rhi::TextureDesc{
+                .width      = swapchainExtent.width,
+                .height     = swapchainExtent.height,
+                .mipLevels  = 1u,
+                .format     = HDR_COLOR_FORMAT,
+                .usage      = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .debugName  = "SceneHDRColor",
             });
 
         const rhi::RGTextureHandle rgGIOutput = m_voxelGIPass.addPass(
@@ -735,7 +894,30 @@ namespace voxl
             swapchainExtent,
             viewMatrix,
             proj,
+            atmosphere,
+            m_settings.enableRayTracingGI,
             chunks);
+
+        if (m_sceneLightingMapped[frameIndex] != nullptr)
+        {
+            const SceneLightingUBO ubo{
+                .invViewProj     = glm::inverse(vp),
+                .cameraPos       = glm::vec4(cameraPos, m_settings.timeOfDay),
+                .sunDirection    = glm::vec4(atmosphere.sunDirection, m_settings.sunIntensity),
+                .lightDirection  = glm::vec4(atmosphere.lightDirection, atmosphere.lightIntensity),
+                .sunColor        = glm::vec4(atmosphere.lightColor, atmosphere.dayFactor),
+                .skyZenithColor  = glm::vec4(atmosphere.skyZenithColor, m_settings.ambientStrength),
+                .skyHorizonColor = glm::vec4(atmosphere.skyHorizonColor, atmosphere.twilightFactor),
+                .groundColor     = glm::vec4(atmosphere.groundColor, m_settings.fogStart),
+                .fogParams       = glm::vec4(atmosphere.fogColor, m_settings.fogDensity),
+                .giParams        = glm::vec4(
+                    1.0f / static_cast<float>(swapchainExtent.width),
+                    1.0f / static_cast<float>(swapchainExtent.height),
+                    (rgGIOutput != rhi::INVALID_RG_HANDLE) ? 1.0f : 0.0f,
+                    m_settings.giBlendFactor),
+            };
+            std::memcpy(m_sceneLightingMapped[frameIndex], &ubo, sizeof(SceneLightingUBO));
+        }
 
         const GpuCullingPass::FrameOutput cullOutput = m_gpuCullingPass.prepareAndAddPasses(
             *m_renderGraph,
@@ -744,9 +926,9 @@ namespace voxl
             cameraPos,
             chunks);
 
-        rhi::RGPass& geometryPass = m_renderGraph->addPass("MainGeometryAndImGui")
-                                        .setSideEffect(true)
-                                        .writeTexture(rgSwapchain,
+        // Pass 1: HDR Sky + Voxel Geometry into RenderGraph transient HDR texture
+        rhi::RGPass& sceneHDRPass = m_renderGraph->addPass("SceneHDRPass")
+                                        .writeTexture(rgSceneHDR,
                                                       VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                                                       VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                                                       VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
@@ -757,36 +939,37 @@ namespace voxl
 
         if (cullOutput.dispatchGpuCulling)
         {
-            geometryPass
+            sceneHDRPass
                 .readBuffer(cullOutput.rgIndirectOut, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT)
                 .readBuffer(cullOutput.rgDrawCount, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
         }
 
         if (rgGIOutput != rhi::INVALID_RG_HANDLE)
         {
-            geometryPass.readTexture(rgGIOutput,
+            sceneHDRPass.readTexture(rgGIOutput,
                                      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                                      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         }
 
         const GraphicsPushConstants pushConstants{
-            .mvp             = mvp,
-            .invViewportSize = {
-                1.0f / static_cast<float>(swapchainExtent.width),
-                1.0f / static_cast<float>(swapchainExtent.height),
-            },
-            .rtEnabled     = (rgGIOutput != rhi::INVALID_RG_HANDLE) ? 1u : 0u,
-            .giBlendFactor = 0.45f,
+            .mvp   = mvp,
+            .model = model,
         };
 
-        geometryPass.setExecute([this, frameIndex, swapchainExtent, swapchainImageView, depthImageView, pushConstants, cullOutput](rhi::VulkanCommandList& cmd)
+        sceneHDRPass.setExecute([this, frameIndex, swapchainExtent, rgSceneHDR, depthImageView, pushConstants, cullOutput](rhi::VulkanCommandList& cmd)
                                 {
+                                    const VkImageView hdrImageView = m_renderGraph->getVkImageView(rgSceneHDR);
+                                    if (hdrImageView == VK_NULL_HANDLE)
+                                    {
+                                        return;
+                                    }
+
                                     const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
 
                                     const VkRenderingAttachmentInfo colorAttachmentInfo{
                                         .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                        .imageView   = swapchainImageView,
+                                        .imageView   = hdrImageView,
                                         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                         .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
                                         .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
@@ -820,30 +1003,38 @@ namespace voxl
 
                                     cmd.beginRendering(renderingInfo);
 
+                                    cmd.setViewport(0.0f, 0.0f,
+                                                    static_cast<float>(swapchainExtent.width),
+                                                    static_cast<float>(swapchainExtent.height),
+                                                    0.0f, 1.0f);
+                                    cmd.setScissor(0, 0, swapchainExtent.width, swapchainExtent.height);
+
+                                    if (m_graphicsDescriptorSets[frameIndex] != VK_NULL_HANDLE)
+                                    {
+                                        vkCmdBindDescriptorSets(nativeCmd,
+                                                                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                                                m_graphicsPipelineLayout,
+                                                                0u,
+                                                                1u,
+                                                                &m_graphicsDescriptorSets[frameIndex],
+                                                                0u,
+                                                                nullptr);
+                                    }
+
+                                    // 1. Procedural HDR Sky
+                                    if (m_resolvedSkyPipeline != VK_NULL_HANDLE)
+                                    {
+                                        vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedSkyPipeline);
+                                        cmd.draw(3u, 1u, 0u, 0u);
+                                    }
+
+                                    // 2. Voxel World Geometry
                                     if (m_resolvedGraphicsPipeline != VK_NULL_HANDLE && cullOutput.drawCmdCount > 0u)
                                     {
                                         vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedGraphicsPipeline);
 
-                                        if (m_graphicsDescriptorSet != VK_NULL_HANDLE)
-                                        {
-                                            vkCmdBindDescriptorSets(nativeCmd,
-                                                                    VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                                                    m_graphicsPipelineLayout,
-                                                                    0u,
-                                                                    1u,
-                                                                    &m_graphicsDescriptorSet,
-                                                                    0u,
-                                                                    nullptr);
-                                        }
-
-                                        cmd.setViewport(0.0f, 0.0f,
-                                                        static_cast<float>(swapchainExtent.width),
-                                                        static_cast<float>(swapchainExtent.height),
-                                                        0.0f, 1.0f);
-                                        cmd.setScissor(0, 0, swapchainExtent.width, swapchainExtent.height);
-
                                         cmd.pushConstants(m_graphicsPipelineLayout,
-                                                          VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                                                          VK_SHADER_STAGE_VERTEX_BIT,
                                                           0u,
                                                           sizeof(GraphicsPushConstants),
                                                           &pushConstants);
@@ -856,9 +1047,53 @@ namespace voxl
                                         m_gpuCullingPass.recordDraw(cmd, frameIndex, cullOutput);
                                     }
 
-                                    m_imguiLayer.render(nativeCmd);
-
                                     cmd.endRendering(); });
+
+        // Pass 2: HDR Bloom + ACES Filmic Tone Mapping + ImGui onto SDR Swapchain
+        m_renderGraph->addPass("HDRPostProcessAndImGui")
+            .setSideEffect(true)
+            .readTexture(rgSceneHDR,
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            .writeTexture(rgSwapchain,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+            .setExecute([this, frameIndex, swapchainExtent, swapchainImageView, rgSceneHDR](rhi::VulkanCommandList& cmd)
+                        {
+                            const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
+                            const VkImageView hdrImageView  = m_renderGraph->getVkImageView(rgSceneHDR);
+
+                            const VkRenderingAttachmentInfo colorAttachmentInfo{
+                                .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                .imageView   = swapchainImageView,
+                                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
+                                .clearValue  = {
+                                    .color = {{0.0f, 0.0f, 0.0f, 1.0f}},
+                                },
+                            };
+
+                            const VkRenderingInfo renderingInfo{
+                                .sType      = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                .renderArea = {
+                                    .offset = {.x = 0, .y = 0},
+                                    .extent = swapchainExtent,
+                                },
+                                .layerCount           = 1u,
+                                .colorAttachmentCount = 1u,
+                                .pColorAttachments    = &colorAttachmentInfo,
+                                .pDepthAttachment     = nullptr,
+                            };
+
+                            cmd.beginRendering(renderingInfo);
+
+                            m_postProcessPass.record(cmd, frameIndex, hdrImageView, swapchainExtent, m_settings);
+                            m_imguiLayer.render(nativeCmd);
+
+                            cmd.endRendering(); });
 
         if (const auto compileRes = m_renderGraph->compile(); !compileRes.has_value())
         {

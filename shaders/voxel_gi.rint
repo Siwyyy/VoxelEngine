@@ -79,8 +79,5 @@ void main() {
         }
         hitNormal = n;
         reportIntersectionEXT(tNear, 0u);
-    } else if (tFar >= gl_RayTminEXT && tFar <= gl_RayTmaxEXT) {
-        hitNormal = -normalize(rayDir);
-        reportIntersectionEXT(tFar, 0u);
     }
 }

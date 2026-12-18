@@ -1093,20 +1093,24 @@ namespace voxl
 
         VkDeviceAddress VulkanDevice::getBufferDeviceAddress(BufferHandle handle) const
         {
-            if (m_device == VK_NULL_HANDLE)
+            const VulkanBufferResource* res = m_buffers.get(handle);
+            if (res == nullptr)
             {
                 return 0u;
             }
+            return getVkBufferDeviceAddress(res->buffer);
+        }
 
-            const VulkanBufferResource* res = m_buffers.get(handle);
-            if (res == nullptr || res->buffer == VK_NULL_HANDLE)
+        VkDeviceAddress VulkanDevice::getVkBufferDeviceAddress(VkBuffer buffer) const
+        {
+            if (m_device == VK_NULL_HANDLE || buffer == VK_NULL_HANDLE)
             {
                 return 0u;
             }
 
             const VkBufferDeviceAddressInfo addressInfo{
                 .sType  = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-                .buffer = res->buffer,
+                .buffer = buffer,
             };
 
             if (m_rtFunctions.vkGetBufferDeviceAddressKHR != nullptr)

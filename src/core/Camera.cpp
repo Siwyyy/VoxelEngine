@@ -6,8 +6,14 @@
 
 namespace voxl
 {
-    Camera::Camera(glm::vec3 startPosition, glm::vec3 startUp, float startYaw, float startPitch, const ActionManager& actionManager)
-        : m_actionManager(actionManager), m_position(startPosition), m_worldUp(startUp), m_yaw(startYaw), m_pitch(startPitch)
+    Camera::Camera(glm::vec3 startPosition, glm::vec3 startUp,
+                   float startYaw, float startPitch,
+                   const ActionManager& actionManager)
+        : m_actionManager(actionManager),
+          m_position(startPosition),
+          m_worldUp(startUp),
+          m_yaw(startYaw),
+          m_pitch(startPitch)
     {
         updateCameraVectors();
     }
@@ -16,10 +22,12 @@ namespace voxl
     {
         // Ruch klawiaturą
         const float velocity = m_movementSpeed * deltaTime;
+        const float yawRad   = glm::radians(m_yaw);
+        const glm::vec3 flatFront(cos(yawRad), 0.0f, sin(yawRad));
         if (m_actionManager.isActionPressed(InputAction::MoveForward))
-            m_position += m_front * velocity;
+            m_position += flatFront * velocity;
         if (m_actionManager.isActionPressed(InputAction::MoveBackward))
-            m_position -= m_front * velocity;
+            m_position -= flatFront * velocity;
         if (m_actionManager.isActionPressed(InputAction::MoveLeft))
             m_position -= m_right * velocity;
         if (m_actionManager.isActionPressed(InputAction::MoveRight))

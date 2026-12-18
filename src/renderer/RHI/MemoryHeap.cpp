@@ -13,7 +13,7 @@ namespace voxl
         }
 
         MemoryHeap::MemoryHeap(MemoryHeap&& other) noexcept
-            : m_device(std::exchange(other.m_device, VK_NULL_HANDLE)), m_allocator(std::exchange(other.m_allocator, VK_NULL_HANDLE)), m_mainAllocation(std::exchange(other.m_mainAllocation, VK_NULL_HANDLE)), m_backingMemory(std::exchange(other.m_backingMemory, VK_NULL_HANDLE)), m_virtualBlock(std::exchange(other.m_virtualBlock, VK_NULL_HANDLE)), m_size(std::exchange(other.m_size, 0u)), m_mappedPtr(std::exchange(other.m_mappedPtr, nullptr)), m_memoryType(std::exchange(other.m_memoryType, MemoryType::DeviceLocal)), m_persistentlyMapped(std::exchange(other.m_persistentlyMapped, false))
+            : m_device(std::exchange(other.m_device, VK_NULL_HANDLE)), m_allocator(std::exchange(other.m_allocator, VK_NULL_HANDLE)), m_mainAllocation(std::exchange(other.m_mainAllocation, VK_NULL_HANDLE)), m_backingMemory(std::exchange(other.m_backingMemory, VK_NULL_HANDLE)), m_virtualBlock(std::exchange(other.m_virtualBlock, VK_NULL_HANDLE)), m_baseOffset(std::exchange(other.m_baseOffset, 0u)), m_size(std::exchange(other.m_size, 0u)), m_mappedPtr(std::exchange(other.m_mappedPtr, nullptr)), m_memoryType(std::exchange(other.m_memoryType, MemoryType::DeviceLocal)), m_persistentlyMapped(std::exchange(other.m_persistentlyMapped, false))
         {
         }
 
@@ -27,6 +27,7 @@ namespace voxl
                 m_mainAllocation     = std::exchange(other.m_mainAllocation, VK_NULL_HANDLE);
                 m_backingMemory      = std::exchange(other.m_backingMemory, VK_NULL_HANDLE);
                 m_virtualBlock       = std::exchange(other.m_virtualBlock, VK_NULL_HANDLE);
+                m_baseOffset         = std::exchange(other.m_baseOffset, 0u);
                 m_size               = std::exchange(other.m_size, 0u);
                 m_mappedPtr          = std::exchange(other.m_mappedPtr, nullptr);
                 m_memoryType         = std::exchange(other.m_memoryType, MemoryType::DeviceLocal);
@@ -51,10 +52,11 @@ namespace voxl
 
             VkMemoryRequirements memReqs = {};
             memReqs.size                 = m_size;
-            memReqs.alignment            = 256u;
-            memReqs.memoryTypeBits       = 0xFFFFFFFFu;
+            memReqs.alignment            = 65536u;
+            memReqs.memoryTypeBits       = (desc.memoryTypeBits != 0u) ? desc.memoryTypeBits : 0xFFFFFFFFu;
 
             VmaAllocationCreateInfo allocCreateInfo = {};
+            allocCreateInfo.flags                   = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
             switch (desc.memoryType)
             {
                 case MemoryType::DeviceLocal:
@@ -62,11 +64,11 @@ namespace voxl
                     break;
                 case MemoryType::HostVisible:
                     allocCreateInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
-                    allocCreateInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+                    allocCreateInfo.flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
                     break;
                 case MemoryType::HostReadback:
                     allocCreateInfo.usage = VMA_MEMORY_USAGE_GPU_TO_CPU;
-                    allocCreateInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
+                    allocCreateInfo.flags |= VMA_ALLOCATION_CREATE_MAPPED_BIT;
                     break;
             }
 
@@ -86,6 +88,7 @@ namespace voxl
             }
 
             m_backingMemory      = allocInfo.deviceMemory;
+            m_baseOffset         = static_cast<uint64_t>(allocInfo.offset);
             m_mappedPtr          = allocInfo.pMappedData;
             m_persistentlyMapped = (allocInfo.pMappedData != nullptr);
 
@@ -131,6 +134,7 @@ namespace voxl
             }
 
             m_backingMemory      = VK_NULL_HANDLE;
+            m_baseOffset         = 0u;
             m_mappedPtr          = nullptr;
             m_persistentlyMapped = false;
             m_size               = 0u;
@@ -193,7 +197,7 @@ namespace voxl
                 return std::unexpected(RHIError::InvalidHandle);
             }
 
-            const VkResult vkRes = vkBindBufferMemory(m_device, buffer, m_backingMemory, static_cast<VkDeviceSize>(offset));
+            const VkResult vkRes = vkBindBufferMemory(m_device, buffer, m_backingMemory, static_cast<VkDeviceSize>(m_baseOffset + offset));
             if (vkRes != VK_SUCCESS)
             {
                 return std::unexpected(RHIError::UnknownError);
@@ -221,7 +225,7 @@ namespace voxl
                 return std::unexpected(RHIError::InvalidHandle);
             }
 
-            const VkResult vkRes = vkBindImageMemory(m_device, image, m_backingMemory, static_cast<VkDeviceSize>(offset));
+            const VkResult vkRes = vkBindImageMemory(m_device, image, m_backingMemory, static_cast<VkDeviceSize>(m_baseOffset + offset));
             if (vkRes != VK_SUCCESS)
             {
                 return std::unexpected(RHIError::UnknownError);

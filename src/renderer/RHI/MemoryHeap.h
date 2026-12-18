@@ -59,6 +59,7 @@ namespace voxl
             VmaAllocation m_mainAllocation = VK_NULL_HANDLE;
             VkDeviceMemory m_backingMemory = VK_NULL_HANDLE;
             VmaVirtualBlock m_virtualBlock = VK_NULL_HANDLE;
+            uint64_t m_baseOffset          = 0u;
             uint64_t m_size                = 0u;
             void* m_mappedPtr              = nullptr;
             MemoryType m_memoryType        = MemoryType::DeviceLocal;

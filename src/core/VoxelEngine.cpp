@@ -11,6 +11,7 @@
 #include "input/GLFWInput.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ranges>
 
 namespace voxl
@@ -367,6 +368,99 @@ namespace voxl
             ImGui::PlotLines("##GPUGraph", m_gpuFrameTimes.data(), static_cast<int>(m_gpuFrameTimes.size()),
                              static_cast<int>(m_frameTimeIndex),
                              "GPU Frame Time (ms)", 0.0f, 30.0f, ImVec2(ImGui::GetContentRegionAvail().x, 60.0f));
+
+            ImGui::End();
+
+            // Lighting, Atmosphere, HDR/ACES Post-Processing & GI Controls
+            RenderSettings& renderSettings = m_renderer.getSettingsMutable();
+            if (renderSettings.autoCycleDay)
+            {
+                renderSettings.timeOfDay = std::fmod(renderSettings.timeOfDay + deltaTime * renderSettings.daySpeed, 24.0f);
+                if (renderSettings.timeOfDay < 0.0f)
+                {
+                    renderSettings.timeOfDay += 24.0f;
+                }
+            }
+
+            const float displayWidth = ImGui::GetIO().DisplaySize.x;
+            ImGui::SetNextWindowPos(ImVec2(std::max(displayWidth - 380.0f, 370.0f), 10.0f), ImGuiCond_Once);
+            ImGui::SetNextWindowSize(ImVec2(370.0f, 520.0f), ImGuiCond_FirstUseEver);
+            ImGui::Begin("Lighting & Atmosphere");
+
+            const int32_t hours   = static_cast<int32_t>(std::floor(renderSettings.timeOfDay)) % 24;
+            const int32_t minutes = static_cast<int32_t>(std::floor((renderSettings.timeOfDay - std::floor(renderSettings.timeOfDay)) * 60.0f));
+            ImGui::Text("Time of Day: %02d:%02d", hours, minutes);
+            ImGui::SliderFloat("Hour##TimeOfDay", &renderSettings.timeOfDay, 0.0f, 24.0f, "%.2f h");
+
+            if (ImGui::Button("Dawn"))
+            {
+                renderSettings.timeOfDay = 6.35f;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Noon"))
+            {
+                renderSettings.timeOfDay = 12.0f;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Sunset"))
+            {
+                renderSettings.timeOfDay = 17.75f;
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Night"))
+            {
+                renderSettings.timeOfDay = 23.0f;
+            }
+
+            ImGui::Checkbox("Auto Day/Night Cycle", &renderSettings.autoCycleDay);
+            if (renderSettings.autoCycleDay)
+            {
+                ImGui::SliderFloat("Cycle Speed (h/s)", &renderSettings.daySpeed, 0.05f, 4.0f, "%.2f");
+            }
+            ImGui::SliderFloat("Sun Azimuth", &renderSettings.sunAzimuth, 0.0f, 360.0f, "%.0f deg");
+            ImGui::SliderFloat("Sun Intensity", &renderSettings.sunIntensity, 0.2f, 5.0f, "%.2f");
+            ImGui::SliderFloat("Ambient Strength", &renderSettings.ambientStrength, 0.1f, 2.5f, "%.2f");
+
+            ImGui::Separator();
+            ImGui::TextUnformatted("Atmospheric Fog");
+            ImGui::SliderFloat("Fog Density", &renderSettings.fogDensity, 0.0f, 0.04f, "%.4f");
+            ImGui::SliderFloat("Fog Start", &renderSettings.fogStart, 0.0f, 50.0f, "%.1f");
+
+            ImGui::Separator();
+            ImGui::TextUnformatted("HDR & Post-Processing (ACES)");
+            ImGui::Checkbox("ACES Filmic Tone Mapping", &renderSettings.enableToneMapping);
+            ImGui::SliderFloat("Exposure", &renderSettings.exposure, 0.2f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Bloom Strength", &renderSettings.bloomStrength, 0.0f, 1.0f, "%.2f");
+            ImGui::SliderFloat("Bloom Threshold", &renderSettings.bloomThreshold, 0.5f, 3.0f, "%.2f");
+            ImGui::SliderFloat("Saturation", &renderSettings.saturation, 0.0f, 2.0f, "%.2f");
+            ImGui::SliderFloat("Contrast", &renderSettings.contrast, 0.6f, 1.6f, "%.2f");
+            ImGui::SliderFloat("Vignette", &renderSettings.vignetteStrength, 0.0f, 0.5f, "%.2f");
+
+            ImGui::Separator();
+            const bool hwRTSupported = m_renderer.isRayTracingEnabled();
+            ImGui::Text("Hardware Ray Tracing GI: %s", hwRTSupported ? "Supported" : "Unavailable");
+            if (hwRTSupported)
+            {
+                ImGui::Checkbox("Enable RT Voxel Shadows & GI", &renderSettings.enableRayTracingGI);
+                if (renderSettings.enableRayTracingGI)
+                {
+                    ImGui::SliderFloat("RT Shadow & GI Strength", &renderSettings.giBlendFactor, 0.0f, 1.0f, "%.2f");
+                }
+            }
+
+            ImGui::Separator();
+            ImGui::TextUnformatted("GPU Culling");
+            ImGui::Checkbox("Distance Culling", &renderSettings.enableDistanceCulling);
+            if (renderSettings.enableDistanceCulling)
+            {
+                ImGui::SliderFloat("Max Draw Distance", &renderSettings.maxDrawDistance, 10.0f, 150.0f, "%.0f");
+            }
+
+            ImGui::Separator();
+            if (ImGui::Button("Reset Defaults"))
+            {
+                renderSettings = RenderSettings{};
+            }
 
             ImGui::End();
 

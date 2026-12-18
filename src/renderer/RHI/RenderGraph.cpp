@@ -409,7 +409,7 @@ namespace voxl
                 return std::unexpected(RHIError::InvalidHandle);
             }
 
-            destroyActiveTransientResources();
+            destroyTransientResourcesForSlot(m_currentFrameSlot);
             m_sortedPasses.clear();
             m_dependencies.clear();
             m_imageBarriersPerPass.clear();
@@ -519,7 +519,8 @@ namespace voxl
 
         void RenderGraph::reset(uint32_t frameIndex)
         {
-            destroyActiveTransientResources();
+            m_currentFrameSlot = frameIndex % MAX_FRAMES_IN_FLIGHT;
+            destroyTransientResourcesForSlot(m_currentFrameSlot);
 
             m_passes.clear();
             m_sortedPasses.clear();
@@ -530,14 +531,13 @@ namespace voxl
             m_bufferBarriersPerPass.clear();
             m_finalImageBarriers.clear();
             m_finalBufferBarriers.clear();
-            m_transientStats   = {};
-            m_compiled         = false;
-            m_currentFrameSlot = frameIndex % MAX_FRAMES_IN_FLIGHT;
+            m_transientStats = {};
+            m_compiled       = false;
         }
 
         void RenderGraph::releaseTransientHeaps()
         {
-            destroyActiveTransientResources();
+            destroyAllTransientResources();
 
             if (m_device != nullptr)
             {
@@ -619,11 +619,12 @@ namespace voxl
             return m_buffers[handle].vkBuffer;
         }
 
-        void RenderGraph::destroyActiveTransientResources()
+        void RenderGraph::destroyTransientResourcesForSlot(uint32_t frameSlot)
         {
+            const uint32_t slot = frameSlot % MAX_FRAMES_IN_FLIGHT;
             if (m_device != nullptr)
             {
-                for (const TextureHandle handle : m_transientTextureHandles)
+                for (const TextureHandle handle : m_transientTextureHandles[slot])
                 {
                     if (handle.isValid())
                     {
@@ -631,7 +632,7 @@ namespace voxl
                     }
                 }
 
-                for (const BufferHandle handle : m_transientBufferHandles)
+                for (const BufferHandle handle : m_transientBufferHandles[slot])
                 {
                     if (handle.isValid())
                     {
@@ -640,8 +641,8 @@ namespace voxl
                 }
             }
 
-            m_transientTextureHandles.clear();
-            m_transientBufferHandles.clear();
+            m_transientTextureHandles[slot].clear();
+            m_transientBufferHandles[slot].clear();
 
             for (auto& tex : m_textures)
             {
@@ -666,6 +667,14 @@ namespace voxl
                     buf.aliasedOffset     = 0u;
                     buf.memorySize        = 0u;
                 }
+            }
+        }
+
+        void RenderGraph::destroyAllTransientResources()
+        {
+            for (uint32_t slot = 0u; slot < MAX_FRAMES_IN_FLIGHT; ++slot)
+            {
+                destroyTransientResourcesForSlot(slot);
             }
         }
 
@@ -1172,9 +1181,10 @@ namespace voxl
                     }
 
                     const MemoryHeapDesc heapDesc{
-                        .sizeInBytes = allocHeapSize,
-                        .memoryType  = key.memoryType,
-                        .debugName   = key.isImage ? "RenderGraph_TransientImageHeap" : "RenderGraph_TransientBufferHeap",
+                        .sizeInBytes    = allocHeapSize,
+                        .memoryType     = key.memoryType,
+                        .memoryTypeBits = key.memoryTypeBits,
+                        .debugName      = key.isImage ? "RenderGraph_TransientImageHeap" : "RenderGraph_TransientBufferHeap",
                     };
 
                     RHI_TRY_ASSIGN(const MemoryHeapHandle newHeap, m_device->allocateMemoryHeap(heapDesc));
@@ -1232,7 +1242,7 @@ namespace voxl
                         tex.hasAliasedOverlap = aliased;
                         tex.aliasedOffset     = entry.assignedOffset;
                         tex.memorySize        = entry.size;
-                        m_transientTextureHandles.push_back(tex.rhiHandle);
+                        m_transientTextureHandles[m_currentFrameSlot].push_back(tex.rhiHandle);
                     }
                     else
                     {
@@ -1252,7 +1262,7 @@ namespace voxl
                         buf.hasAliasedOverlap = aliased;
                         buf.aliasedOffset     = entry.assignedOffset;
                         buf.memorySize        = entry.size;
-                        m_transientBufferHandles.push_back(buf.rhiHandle);
+                        m_transientBufferHandles[m_currentFrameSlot].push_back(buf.rhiHandle);
                     }
                 }
             }

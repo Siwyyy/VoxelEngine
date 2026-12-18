@@ -5,16 +5,16 @@ layout(location = 1) in vec3 inColor;
 
 layout(location = 0) out vec3 fragColor;
 layout(location = 1) out vec3 fragPos;
+layout(location = 2) out vec3 fragWorldPos;
 
 layout(push_constant) uniform PushConstants {
     mat4 mvp;
-    vec2 invViewportSize;
-    uint rtEnabled;
-    float giBlendFactor;
+    mat4 model;
 } push;
 
 void main() {
     gl_Position = push.mvp * vec4(inPosition, 1.0);
     fragColor = inColor;
     fragPos = inPosition;
+    fragWorldPos = (push.model * vec4(inPosition, 1.0)).xyz;
 }
