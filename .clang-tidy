@@ -1,0 +1,14 @@
+---
+Checks: >
+  -*,
+  bugprone-*,
+  modernize-*,
+  performance-*,
+  google-default-arguments,
+  -modernize-use-trailing-return-type,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-optin.core.EnumCastOutOfRange
+WarningsAsErrors: ''
+HeaderFilterRegex: 'src[\\/].*'
+FormatStyle: file
+...

@@ -33,9 +33,15 @@
 *.out
 *.app
 
-# IDE - Rider / IntelliJ
-
-.idea/
+# IDE - CLion / IntelliJ (ignore all except project dictionary & inspection profiles)
+.idea/*
+!.idea/dictionaries/
+!.idea/inspectionProfiles/
+!.idea/.idea.VoxelEngine/
+.idea/.idea.VoxelEngine/*
+!.idea/.idea.VoxelEngine/.idea/
+.idea/.idea.VoxelEngine/.idea/*
+!.idea/.idea.VoxelEngine/.idea/inspectionProfiles/
 
 # IDE - Visual Studio generated files
 
