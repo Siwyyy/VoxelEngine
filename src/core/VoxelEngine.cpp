@@ -289,10 +289,9 @@ namespace voxl
             ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
 
             int32_t currentRd = m_world->getRenderDistance();
-            int currentRdInt  = currentRd;
-            if (ImGui::SliderInt("Render Distance", &currentRdInt, 2, 32))
+            if (ImGui::SliderInt("Render Distance", &currentRd, 2, 64))
             {
-                m_world->setRenderDistance(currentRdInt);
+                m_world->setRenderDistance(currentRd);
             }
 
             float memLimit = m_world->getMemoryLimitGB();

@@ -231,7 +231,7 @@ namespace voxl
 
         for (const auto& [coord, score] : expectedChunks)
         {
-            if (getEstimatedMemoryUsageGB() >= memoryLimitGB)
+            if (m_chunkFutures.size() >= MAX_IN_FLIGHT_CHUNKS || getEstimatedMemoryUsageGB() >= memoryLimitGB)
             {
                 break;
             }
@@ -328,9 +328,9 @@ namespace voxl
         std::ranges::sort(m_activeChunks,
                           [&cameraPos](const Chunk* a, const Chunk* b)
                           {
-                              const float distA = glm::length(chunkToWorldCenter(*a) - cameraPos);
-                              const float distB = glm::length(chunkToWorldCenter(*b) - cameraPos);
-                              return distA < distB;
+                              const glm::vec3 dA = chunkToWorldCenter(*a) - cameraPos;
+                              const glm::vec3 dB = chunkToWorldCenter(*b) - cameraPos;
+                              return dot(dA, dA) < dot(dB, dB);
                           });
     }
 

@@ -40,7 +40,7 @@ namespace voxl
     class Chunk
     {
     public:
-        static constexpr size_t CHUNK_SIZE = 64;
+        static constexpr size_t CHUNK_SIZE = 32;
 
         Chunk(glm::vec3 position, MegaBuffer* vb, MegaBuffer* ib);
         Chunk(Chunk&&)            = delete;

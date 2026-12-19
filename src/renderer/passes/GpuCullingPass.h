@@ -76,7 +76,7 @@ namespace voxl
         VkPipeline m_resolvedPipeline = VK_NULL_HANDLE;
         std::array<VkDescriptorSet, MAX_FRAMES_IN_FLIGHT> m_descriptorSets{};
 
-        uint32_t m_maxIndirectCommands = 30000u;
+        uint32_t m_maxIndirectCommands = 65536u;
         std::array<rhi::BufferHandle, MAX_FRAMES_IN_FLIGHT> m_cullDataBuffers{};
         std::array<void*, MAX_FRAMES_IN_FLIGHT> m_cullDataMapped{};
         std::array<rhi::BufferHandle, MAX_FRAMES_IN_FLIGHT> m_indirectInputBuffers{};

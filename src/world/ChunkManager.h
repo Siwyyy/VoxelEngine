@@ -102,5 +102,7 @@ namespace voxl
 
         // Must be declared last so worker threads are stopped and joined before shared state is destroyed.
         std::unique_ptr<ThreadPool> m_threadPool;
+
+        static constexpr size_t MAX_IN_FLIGHT_CHUNKS = 1024;
     };
 } // namespace voxl

@@ -25,8 +25,8 @@ namespace voxl
     {
     public:
         static constexpr uint32_t MAX_FRAMES_IN_FLIGHT      = rhi::VulkanDevice::MAX_FRAMES_IN_FLIGHT;
-        static constexpr uint32_t MAX_RT_INSTANCES          = 16384u;
-        static constexpr uint32_t MAX_BLAS_BUILDS_PER_FRAME = 16u;
+        static constexpr uint32_t MAX_RT_INSTANCES          = 32768u;
+        static constexpr uint32_t MAX_BLAS_BUILDS_PER_FRAME = 32u;
 
         VoxelGIPass();
         ~VoxelGIPass() = default;

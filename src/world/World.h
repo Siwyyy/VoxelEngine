@@ -55,7 +55,7 @@ namespace voxl
 
     private:
         std::string m_worldPath  = "saves/world1/";
-        int32_t m_renderDistance = 14;
+        int32_t m_renderDistance = 24;
         float m_memoryLimitGB    = 8.0f;
         float m_updateTimer      = 0.0f;
 
