@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -79,6 +80,7 @@ namespace voxl
                                     int32_t renderDistance);
         void collectReadyFutures();
         void rebuildActiveChunks(const glm::vec3& cameraPos);
+        void markChunkDirty(const ChunkCoord& coord, Chunk& chunk);
         void linkNeighbors(const ChunkCoord& coord);
         void notifyNeighborBoundaries(const ChunkCoord& chunkCoord, const glm::ivec3& localCoord);
         [[nodiscard]] bool isChunkOutOfRangeAsync(const ChunkCoord& coord) const noexcept;
@@ -92,6 +94,8 @@ namespace voxl
         std::atomic<int32_t> m_atomicRenderDistance{0};
 
         std::unordered_map<ChunkCoord, std::shared_ptr<Chunk>, ChunkCoordHash> m_chunkMap;
+        std::unordered_set<ChunkCoord, ChunkCoordHash> m_dirtyChunks;
+        std::unordered_set<ChunkCoord, ChunkCoordHash> m_meshingChunks;
         std::vector<Chunk*> m_activeChunks;
 
         std::vector<ChunkGarbage> m_chunksToDelete;

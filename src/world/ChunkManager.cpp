@@ -41,6 +41,8 @@ namespace voxl
 
         saveAllChunks(worldPath);
 
+        m_dirtyChunks.clear();
+        m_meshingChunks.clear();
         m_chunkMap.clear();
         m_chunkFutures.clear();
         m_activeChunks.clear();
@@ -95,7 +97,7 @@ namespace voxl
         const glm::ivec3 local = voxelToLocalCoord(x, y, z, coord);
         if (it->second->setBlock(local.x, local.y, local.z, block))
         {
-            it->second->setDirty(true);
+            markChunkDirty(coord, *it->second);
             notifyNeighborBoundaries(coord, local);
         }
     }
@@ -140,23 +142,59 @@ namespace voxl
             return;
         }
 
-        for (const auto& chunk : m_chunkMap | std::views::values)
-        {
-            if (chunk->isMeshReady())
-            {
-                chunk->applyNewMesh();
-            }
+        std::erase_if(m_meshingChunks,
+                      [this](const ChunkCoord& coord)
+                      {
+                          const auto chunkIt = m_chunkMap.find(coord);
+                          if (chunkIt == m_chunkMap.end())
+                          {
+                              return true;
+                          }
 
-            if (chunk->isDirty() && !chunk->isMeshing())
-            {
-                chunk->setDirty(false);
-                chunk->setMeshing(true);
-                const int32_t priority = chunk->isHighPriorityMesh() ? 0 : 50;
-                chunk->setHighPriorityMesh(false);
-                m_threadPool->enqueueWithPriority(priority, [chunk]()
-                                                  { chunk->buildMesh(); });
-            }
-        }
+                          const auto& chunk = chunkIt->second;
+                          if (chunk->isMeshReady())
+                          {
+                              chunk->applyNewMesh();
+                              return true;
+                          }
+
+                          return false;
+                      });
+
+        std::erase_if(m_dirtyChunks,
+                      [this](const ChunkCoord& coord)
+                      {
+                          const auto chunkIt = m_chunkMap.find(coord);
+                          if (chunkIt == m_chunkMap.end())
+                          {
+                              return true;
+                          }
+
+                          const auto& chunk = chunkIt->second;
+                          if (!chunk->isDirty())
+                          {
+                              return true;
+                          }
+
+                          if (!chunk->isMeshing())
+                          {
+                              chunk->setDirty(false);
+                              chunk->setMeshing(true);
+                              const int32_t priority = chunk->isHighPriorityMesh() ? 0 : 50;
+                              chunk->setHighPriorityMesh(false);
+                              m_threadPool->enqueueWithPriority(priority,
+                                                              [chunk]()
+                                                                {
+                                                                    chunk->buildMesh();
+                                                                });
+                              m_meshingChunks.insert(coord);
+                              return true;
+                          }
+
+                          return false;
+                      });
+
+
     }
 
     void ChunkManager::collectGarbage()
@@ -279,7 +317,9 @@ namespace voxl
 
             std::string filepath = makeChunkFilePath(worldPath, it->first);
             auto chunk           = std::move(it->second);
-            it                   = m_chunkMap.erase(it);
+            m_dirtyChunks.erase(it->first);
+            m_meshingChunks.erase(it->first);
+            it = m_chunkMap.erase(it);
 
             m_threadPool->enqueue(
                 [this, chunk = std::move(chunk), filepath = std::move(filepath), currentFrame = m_frameCount]() mutable
@@ -302,7 +342,7 @@ namespace voxl
                 {
                     const auto [insertedIt, inserted] = m_chunkMap.insert_or_assign(it->first, std::move(chunk));
                     linkNeighbors(insertedIt->first);
-                    insertedIt->second->setDirty(true);
+                    markChunkDirty(insertedIt->first, *insertedIt->second);
                 }
                 it = m_chunkFutures.erase(it);
             }
@@ -334,6 +374,12 @@ namespace voxl
                           });
     }
 
+    void ChunkManager::markChunkDirty(const ChunkCoord& coord, Chunk& chunk)
+    {
+        chunk.setDirty(true);
+        m_dirtyChunks.insert(coord);
+    }
+
     void ChunkManager::linkNeighbors(const ChunkCoord& coord)
     {
         const auto chunkIt = m_chunkMap.find(coord);
@@ -345,17 +391,13 @@ namespace voxl
 
         for (const auto& [offset, thisSide, oppositeSide] : NEIGHBOR_DIRECTIONS)
         {
-            const ChunkCoord neighborCoord{
-                .x = coord.x + offset.x,
-                .y = coord.y + offset.y,
-                .z = coord.z + offset.z,
-            };
+            const ChunkCoord neighborCoord = coord + offset;
             if (const auto nIt = m_chunkMap.find(neighborCoord); nIt != m_chunkMap.end())
             {
                 const auto& neighborChunk = nIt->second;
                 chunk->setNeighbor(thisSide, neighborChunk);
                 neighborChunk->setNeighbor(oppositeSide, chunk);
-                neighborChunk->setDirty(true);
+                markChunkDirty(neighborCoord, *neighborChunk);
             }
         }
     }
@@ -386,14 +428,10 @@ namespace voxl
                 continue;
             }
 
-            const ChunkCoord neighborCoord{
-                .x = chunkCoord.x + offset.x,
-                .y = chunkCoord.y + offset.y,
-                .z = chunkCoord.z + offset.z,
-            };
+            const ChunkCoord neighborCoord = chunkCoord + offset;
             if (const auto neighborIt = m_chunkMap.find(neighborCoord); neighborIt != m_chunkMap.end())
             {
-                neighborIt->second->setDirty(true);
+                markChunkDirty(neighborCoord, *neighborIt->second);
                 neighborIt->second->setHighPriorityMesh(true);
             }
         }

@@ -79,7 +79,7 @@ namespace voxl
 
     private:
         glm::vec3 m_position;
-        std::weak_ptr<Chunk> m_neighbors[6]; // X-, X+, Y-, Y+, Z-, Z+
+        std::array<std::weak_ptr<Chunk>, 6> m_neighbors; // X-, X+, Y-, Y+, Z-, Z+
 
         std::array<Block, CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE> m_blocks{};
         FastNoiseLite m_noise;
