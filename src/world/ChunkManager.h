@@ -6,6 +6,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -69,9 +70,11 @@ namespace voxl
                           const std::string& worldPath,
                           int32_t renderDistance,
                           float memoryLimitGB);
-        void queueMissingChunks(const glm::vec3& cameraPos,
-                                const glm::vec3& cameraFront,
-                                const ChunkCoord& playerChunk,
+        void rebuildSpawnQueue(const glm::vec3& cameraPos,
+                               const glm::vec3& cameraFront,
+                               const ChunkCoord& playerChunk,
+                               int32_t renderDistance);
+        void queueMissingChunks(const ChunkCoord& playerChunk,
                                 const std::string& worldPath,
                                 int32_t renderDistance,
                                 float memoryLimitGB);
@@ -79,7 +82,7 @@ namespace voxl
                                     const std::string& worldPath,
                                     int32_t renderDistance);
         void collectReadyFutures();
-        void rebuildActiveChunks(const glm::vec3& cameraPos);
+        void rebuildActiveChunks(const glm::vec3& cameraPos, const ChunkCoord& playerChunk);
         void markChunkDirty(const ChunkCoord& coord, Chunk& chunk);
         void linkNeighbors(const ChunkCoord& coord);
         void notifyNeighborBoundaries(const ChunkCoord& chunkCoord, const glm::ivec3& localCoord);
@@ -97,12 +100,18 @@ namespace voxl
         std::unordered_set<ChunkCoord, ChunkCoordHash> m_dirtyChunks;
         std::unordered_set<ChunkCoord, ChunkCoordHash> m_meshingChunks;
         std::vector<Chunk*> m_activeChunks;
+        std::unordered_set<Chunk*> m_activeChunkSet;
+        bool m_activeChunksDirty = false;
+        std::optional<ChunkCoord> m_lastSortChunk;
 
         std::vector<ChunkGarbage> m_chunksToDelete;
         mutable std::mutex m_deletionMutex;
         uint64_t m_frameCount = 0u;
 
         std::unordered_map<ChunkCoord, std::future<std::shared_ptr<Chunk>>, ChunkCoordHash> m_chunkFutures;
+        std::vector<ChunkCoord> m_pendingSpawnQueue;
+        std::optional<ChunkCoord> m_lastStreamChunk;
+        int32_t m_lastRenderDistance = -1;
 
         // Must be declared last so worker threads are stopped and joined before shared state is destroyed.
         std::unique_ptr<ThreadPool> m_threadPool;

@@ -41,11 +41,17 @@ namespace voxl
 
         saveAllChunks(worldPath);
 
-        m_dirtyChunks.clear();
         m_meshingChunks.clear();
+        m_dirtyChunks.clear();
         m_chunkMap.clear();
         m_chunkFutures.clear();
         m_activeChunks.clear();
+        m_activeChunkSet.clear();
+        m_activeChunksDirty = false;
+        m_lastSortChunk.reset();
+        m_pendingSpawnQueue.clear();
+        m_lastStreamChunk.reset();
+        m_lastRenderDistance = -1;
 
         {
             std::scoped_lock lock(m_deletionMutex);
@@ -82,7 +88,7 @@ namespace voxl
         }
 
         collectReadyFutures();
-        rebuildActiveChunks(cameraPos);
+        rebuildActiveChunks(cameraPos, playerChunk);
     }
 
     void ChunkManager::setBlockAt(const int32_t x, const int32_t y, const int32_t z, const Block block)
@@ -155,6 +161,15 @@ namespace voxl
                           if (chunk->isMeshReady())
                           {
                               chunk->applyNewMesh();
+                              if (chunk->getIndexCount() > 0u && chunk->hasValidAllocation())
+                              {
+                                  m_activeChunkSet.insert(chunk.get());
+                              }
+                              else
+                              {
+                                  m_activeChunkSet.erase(chunk.get());
+                              }
+                              m_activeChunksDirty = true;
                               return true;
                           }
 
@@ -214,22 +229,30 @@ namespace voxl
                                     const int32_t renderDistance,
                                     const float memoryLimitGB)
     {
-        queueMissingChunks(cameraPos, cameraFront, playerChunk, worldPath, renderDistance, memoryLimitGB);
-        unloadOutOfRangeChunks(playerChunk, worldPath, renderDistance);
+        const bool streamWindowChanged = (m_lastStreamChunk != playerChunk) || (m_lastRenderDistance != renderDistance);
+        if (streamWindowChanged)
+        {
+            unloadOutOfRangeChunks(playerChunk, worldPath, renderDistance);
+            rebuildSpawnQueue(cameraPos, cameraFront, playerChunk, renderDistance);
+            m_lastStreamChunk    = playerChunk;
+            m_lastRenderDistance = renderDistance;
+        }
+
+        queueMissingChunks(playerChunk, worldPath, renderDistance, memoryLimitGB);
     }
 
-    void ChunkManager::queueMissingChunks(const glm::vec3& cameraPos,
-                                          const glm::vec3& cameraFront,
-                                          const ChunkCoord& playerChunk,
-                                          const std::string& worldPath,
-                                          const int32_t renderDistance,
-                                          const float memoryLimitGB)
+    void ChunkManager::rebuildSpawnQueue(const glm::vec3& cameraPos,
+                                         const glm::vec3& cameraFront,
+                                         const ChunkCoord& playerChunk,
+                                         const int32_t renderDistance)
     {
         struct ChunkScore
         {
             ChunkCoord coord;
             float score;
         };
+
+        m_pendingSpawnQueue.clear();
 
         std::vector<ChunkScore> expectedChunks;
         const auto offsets = std::views::cartesian_product(std::views::iota(-renderDistance, renderDistance + 1),
@@ -261,17 +284,37 @@ namespace voxl
             expectedChunks.push_back({.coord = coord, .score = score});
         }
 
+        // Sort descending so the highest-priority (lowest score) chunk sits at the back for O(1) pop_back().
         std::ranges::sort(expectedChunks, [](const ChunkScore& a, const ChunkScore& b)
-                          { return a.score < b.score; });
+                          { return a.score > b.score; });
 
+        m_pendingSpawnQueue.reserve(expectedChunks.size());
+        for (const auto& [coord, score] : expectedChunks)
+        {
+            m_pendingSpawnQueue.push_back(coord);
+        }
+    }
+
+    void ChunkManager::queueMissingChunks(const ChunkCoord& playerChunk,
+                                          const std::string& worldPath,
+                                          const int32_t renderDistance,
+                                          const float memoryLimitGB)
+    {
         MegaBuffer* const vb = (m_renderer != nullptr) ? m_renderer->getMegaVertexBuffer() : nullptr;
         MegaBuffer* const ib = (m_renderer != nullptr) ? m_renderer->getMegaIndexBuffer() : nullptr;
 
-        for (const auto& [coord, score] : expectedChunks)
+        while (!m_pendingSpawnQueue.empty() &&
+               m_chunkFutures.size() < MAX_IN_FLIGHT_CHUNKS &&
+               getEstimatedMemoryUsageGB() < memoryLimitGB)
         {
-            if (m_chunkFutures.size() >= MAX_IN_FLIGHT_CHUNKS || getEstimatedMemoryUsageGB() >= memoryLimitGB)
+            const ChunkCoord coord = m_pendingSpawnQueue.back();
+            m_pendingSpawnQueue.pop_back();
+
+            if (!isChunkInRange(coord, playerChunk, renderDistance) ||
+                m_chunkMap.contains(coord) ||
+                m_chunkFutures.contains(coord))
             {
-                break;
+                continue;
             }
 
             const glm::vec3 chunkPos(static_cast<float>(coord.x) * static_cast<float>(Chunk::CHUNK_SIZE),
@@ -320,6 +363,10 @@ namespace voxl
             m_dirtyChunks.erase(it->first);
             m_meshingChunks.erase(it->first);
             it = m_chunkMap.erase(it);
+            if (m_activeChunkSet.erase(chunk.get()))
+            {
+                m_activeChunksDirty = true;
+            }
 
             m_threadPool->enqueue(
                 [this, chunk = std::move(chunk), filepath = std::move(filepath), currentFrame = m_frameCount]() mutable
@@ -353,15 +400,19 @@ namespace voxl
         }
     }
 
-    void ChunkManager::rebuildActiveChunks(const glm::vec3& cameraPos)
+    void ChunkManager::rebuildActiveChunks(const glm::vec3& cameraPos, const ChunkCoord& playerChunk)
     {
-        m_activeChunks.clear();
-        for (const auto& chunk : m_chunkMap | std::views::values)
+        if (!m_activeChunksDirty && m_lastSortChunk == playerChunk)
         {
-            if (chunk->getIndexCount() > 0u && chunk->hasValidAllocation())
-            {
-                m_activeChunks.push_back(chunk.get());
-            }
+            return;
+        }
+
+        if (m_activeChunksDirty)
+        {
+            m_activeChunks.clear();
+            m_activeChunks.reserve(m_activeChunkSet.size());
+            m_activeChunks.assign_range(m_activeChunkSet);
+            m_activeChunksDirty = false;
         }
 
         // Sort front-to-back for Early-Z hardware occlusion culling
@@ -372,6 +423,7 @@ namespace voxl
                               const glm::vec3 dB = chunkToWorldCenter(*b) - cameraPos;
                               return dot(dA, dA) < dot(dB, dB);
                           });
+        m_lastSortChunk = playerChunk;
     }
 
     void ChunkManager::markChunkDirty(const ChunkCoord& coord, Chunk& chunk)
