@@ -32,7 +32,7 @@ namespace voxl
         m_blocks.fill(BlockType::Air);
 
         m_noise.SetNoiseType(FastNoiseLite::NoiseType_OpenSimplex2);
-        m_noise.SetFrequency(0.003f); // Bardzo niska częstotliwość dla długich, łagodnych wzgórz
+        m_noise.SetFrequency(0.003f); // Very low frequency for long, gentle hills
     }
 
     Chunk::~Chunk()
@@ -107,13 +107,15 @@ namespace voxl
             return span[x, y, z];
         }
 
+        constexpr auto chunkSize = static_cast<int32_t>(CHUNK_SIZE);
+
         if (x < 0)
         {
             if (const auto neighbor = m_neighbors[0].lock())
-                return neighbor->getBlock(CHUNK_SIZE - 1, y, z);
+                return neighbor->getBlock(chunkSize - 1, y, z);
             return BlockType::Air;
         }
-        if (x >= CHUNK_SIZE)
+        if (x >= chunkSize)
         {
             if (const auto neighbor = m_neighbors[1].lock())
                 return neighbor->getBlock(0, y, z);
@@ -122,10 +124,10 @@ namespace voxl
         if (y < 0)
         {
             if (const auto neighbor = m_neighbors[2].lock())
-                return neighbor->getBlock(x, CHUNK_SIZE - 1, z);
+                return neighbor->getBlock(x, chunkSize - 1, z);
             return BlockType::Air;
         }
-        if (y >= CHUNK_SIZE)
+        if (y >= chunkSize)
         {
             if (const auto neighbor = m_neighbors[3].lock())
                 return neighbor->getBlock(x, 0, z);
@@ -134,10 +136,10 @@ namespace voxl
         if (z < 0)
         {
             if (const auto neighbor = m_neighbors[4].lock())
-                return neighbor->getBlock(x, y, CHUNK_SIZE - 1);
+                return neighbor->getBlock(x, y, chunkSize - 1);
             return BlockType::Air;
         }
-        if (z >= CHUNK_SIZE)
+        if (z >= chunkSize)
         {
             if (const auto neighbor = m_neighbors[5].lock())
                 return neighbor->getBlock(x, y, 0);

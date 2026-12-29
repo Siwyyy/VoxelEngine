@@ -18,7 +18,7 @@ namespace voxl
         GetModuleFileNameW(nullptr, path.data(), path.size());
         return std::filesystem::path(path.data()).parent_path();
 #else
-        // Fallback dla Unix (Linux)
+        // Fallback for Unix (Linux)
         return std::filesystem::canonical("/proc/self/exe").parent_path();
 #endif
     }

@@ -50,50 +50,6 @@ namespace voxl
         cleanup();
     }
 
-    void VoxelEngine::switchWorld(const std::string& worldName) const
-    {
-        savePlayerState();
-        m_world->changeWorld("saves/" + worldName + "/");
-        loadPlayerState(worldName);
-    }
-
-    void VoxelEngine::savePlayerState() const
-    {
-        if (!m_world || !m_camera)
-            return;
-        const std::string currentPath = m_world->getWorldPath();
-        std::ofstream out(currentPath + "player.dat", std::ios::binary);
-        if (out)
-        {
-            const glm::vec3 cPos = m_camera->getPosition();
-            const float cYaw     = m_camera->getYaw();
-            const float cPitch   = m_camera->getPitch();
-            out.write(reinterpret_cast<const char*>(&cPos), sizeof(cPos));
-            out.write(reinterpret_cast<const char*>(&cYaw), sizeof(cYaw));
-            out.write(reinterpret_cast<const char*>(&cPitch), sizeof(cPitch));
-        }
-    }
-
-    void VoxelEngine::loadPlayerState(const std::string& worldName) const
-    {
-        std::ifstream in("saves/" + worldName + "/player.dat", std::ios::binary);
-        if (in)
-        {
-            glm::vec3 cPos;
-            float cYaw, cPitch;
-            in.read(reinterpret_cast<char*>(&cPos), sizeof(cPos));
-            in.read(reinterpret_cast<char*>(&cYaw), sizeof(cYaw));
-            in.read(reinterpret_cast<char*>(&cPitch), sizeof(cPitch));
-            m_camera->setPosition(cPos);
-            m_camera->setRotation(cYaw, cPitch);
-        }
-        else
-        {
-            m_camera->setPosition(glm::vec3(1.6f, 1.5f, 5.0f));
-            m_camera->setRotation(-90.0f, -15.0f);
-        }
-    }
-
     void VoxelEngine::initVulkan()
     {
         m_renderer.init(m_window->getGLFWwindow());
@@ -463,7 +419,7 @@ namespace voxl
 
             ImGui::End();
 
-            // Rysowanie celownika (crosshair) na środku ekranu
+            // Draw crosshair at the center of the screen
             ImDrawList* drawList           = ImGui::GetBackgroundDrawList();
             const auto center              = ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f);
             constexpr float crosshairSize  = 8.0f;
@@ -508,5 +464,49 @@ namespace voxl
         m_renderer.deviceWaitIdle();
         m_world.reset();
         m_renderer.cleanup();
+    }
+
+    void VoxelEngine::switchWorld(const std::string& worldName) const
+    {
+        savePlayerState();
+        m_world->changeWorld("saves/" + worldName + "/");
+        loadPlayerState(worldName);
+    }
+
+    void VoxelEngine::savePlayerState() const
+    {
+        if (!m_world || !m_camera)
+            return;
+        const std::string currentPath = m_world->getWorldPath();
+        std::ofstream out(currentPath + "player.dat", std::ios::binary);
+        if (out)
+        {
+            const glm::vec3 cPos = m_camera->getPosition();
+            const float cYaw     = m_camera->getYaw();
+            const float cPitch   = m_camera->getPitch();
+            out.write(reinterpret_cast<const char*>(&cPos), sizeof(cPos));
+            out.write(reinterpret_cast<const char*>(&cYaw), sizeof(cYaw));
+            out.write(reinterpret_cast<const char*>(&cPitch), sizeof(cPitch));
+        }
+    }
+
+    void VoxelEngine::loadPlayerState(const std::string& worldName) const
+    {
+        std::ifstream in("saves/" + worldName + "/player.dat", std::ios::binary);
+        if (in)
+        {
+            glm::vec3 cPos;
+            float cYaw, cPitch;
+            in.read(reinterpret_cast<char*>(&cPos), sizeof(cPos));
+            in.read(reinterpret_cast<char*>(&cYaw), sizeof(cYaw));
+            in.read(reinterpret_cast<char*>(&cPitch), sizeof(cPitch));
+            m_camera->setPosition(cPos);
+            m_camera->setRotation(cYaw, cPitch);
+        }
+        else
+        {
+            m_camera->setPosition(glm::vec3(1.6f, 1.5f, 5.0f));
+            m_camera->setRotation(-90.0f, -15.0f);
+        }
     }
 } // namespace voxl

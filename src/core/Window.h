@@ -16,12 +16,11 @@ namespace voxl
         Window(const Window&)            = delete;
         Window& operator=(const Window&) = delete;
 
-        [[nodiscard]] bool shouldClose() const;
         static void pollEvents() { glfwPollEvents(); }
-
-        [[nodiscard]] GLFWwindow* getGLFWwindow() const { return m_window; }
-
         void enableCursor(bool enable) const;
+
+        [[nodiscard]] bool shouldClose() const;
+        [[nodiscard]] GLFWwindow* getGLFWwindow() const { return m_window; }
 
     private:
         void initWindow();

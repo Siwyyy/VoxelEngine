@@ -19,22 +19,6 @@ namespace voxl
         glfwTerminate();
     }
 
-    bool Window::shouldClose() const
-    {
-        return glfwWindowShouldClose(m_window);
-    }
-
-    void Window::enableCursor(bool enable) const
-    {
-        if (enable)
-        {
-            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
-        }
-        else
-        {
-            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
-        }
-    }
     void Window::initWindow()
     {
         if (!glfwInit())
@@ -52,5 +36,22 @@ namespace voxl
         {
             throw std::runtime_error("Failed to create GLFW window!");
         }
+    }
+
+    void Window::enableCursor(bool enable) const
+    {
+        if (enable)
+        {
+            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        }
+        else
+        {
+            glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+        }
+    }
+
+    bool Window::shouldClose() const
+    {
+        return glfwWindowShouldClose(m_window);
     }
 } // namespace voxl

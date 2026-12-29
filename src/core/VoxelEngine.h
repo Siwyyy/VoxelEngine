@@ -22,6 +22,10 @@ namespace voxl
         void run();
 
     private:
+        void initVulkan();
+        void mainLoop();
+        void cleanup();
+
         void switchWorld(const std::string& worldName) const;
         void savePlayerState() const;
         void loadPlayerState(const std::string& worldName) const;
@@ -50,9 +54,5 @@ namespace voxl
 
         const uint32_t m_width  = 1600u;
         const uint32_t m_height = 900u;
-
-        void initVulkan();
-        void mainLoop();
-        void cleanup();
     };
 } // namespace voxl

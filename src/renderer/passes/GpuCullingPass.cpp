@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "GPUCullingTypes.h"
 #include "core/Frustum.h"
 #include "renderer/RHI/Vulkan/VulkanCommandList.h"
 #include "renderer/Vertex.h"
@@ -103,7 +104,7 @@ namespace voxl
         const uint64_t indirectBytes  = sizeof(VkDrawIndexedIndirectCommand) * m_maxIndirectCommands;
         constexpr uint64_t countBytes = sizeof(uint32_t);
 
-        const VkDescriptorPoolSize poolSize{
+        constexpr VkDescriptorPoolSize poolSize{
             .type            = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             .descriptorCount = MAX_FRAMES_IN_FLIGHT * 4u,
         };
@@ -242,7 +243,7 @@ namespace voxl
                 };
             }
 
-            vkUpdateDescriptorSets(vkDevice, static_cast<uint32_t>(writes.size()), writes.data(), 0u, nullptr);
+            vkUpdateDescriptorSets(vkDevice, writes.size(), writes.data(), 0u, nullptr);
         }
     }
 
@@ -338,34 +339,6 @@ namespace voxl
     void GpuCullingPass::resetFrameSlot(uint32_t frameIndex)
     {
         m_gpuCullingUsedLastFrame[frameIndex] = false;
-    }
-
-    void GpuCullingPass::readbackDrawCount(uint32_t frameIndex)
-    {
-        if (m_gpuCullingUsedLastFrame[frameIndex] && m_drawCountReadbackMapped[frameIndex] != nullptr)
-        {
-            m_drawnChunksCount = *static_cast<const uint32_t*>(m_drawCountReadbackMapped[frameIndex]);
-        }
-    }
-
-    void GpuCullingPass::setDistanceCulling(bool enabled, float maxDistance)
-    {
-        m_distanceCullingEnabled = enabled;
-        m_maxDrawDistance        = maxDistance;
-    }
-
-    bool GpuCullingPass::isWithinMaxDistanceAABB(const glm::vec3& aabbMin,
-                                                 const glm::vec3& aabbMax,
-                                                 const glm::vec3& cameraPos,
-                                                 float maxDistance)
-    {
-        if (maxDistance <= 0.0f)
-        {
-            return true;
-        }
-        const glm::vec3 closestPoint = glm::clamp(cameraPos, aabbMin, aabbMax);
-        const glm::vec3 delta        = closestPoint - cameraPos;
-        return glm::dot(delta, delta) <= (maxDistance * maxDistance);
     }
 
     GpuCullingPass::FrameOutput GpuCullingPass::prepareAndAddPasses(rhi::RenderGraph& renderGraph,
@@ -559,6 +532,20 @@ namespace voxl
         return output;
     }
 
+    bool GpuCullingPass::isWithinMaxDistanceAABB(const glm::vec3& aabbMin,
+                                                 const glm::vec3& aabbMax,
+                                                 const glm::vec3& cameraPos,
+                                                 float maxDistance)
+    {
+        if (maxDistance <= 0.0f)
+        {
+            return true;
+        }
+        const glm::vec3 closestPoint = glm::clamp(cameraPos, aabbMin, aabbMax);
+        const glm::vec3 delta        = closestPoint - cameraPos;
+        return glm::dot(delta, delta) <= (maxDistance * maxDistance);
+    }
+
     void GpuCullingPass::recordDraw(rhi::VulkanCommandList& cmd, uint32_t frameIndex, const FrameOutput& frameOutput) const
     {
         if (frameOutput.drawCmdCount == 0u)
@@ -633,5 +620,19 @@ namespace voxl
             .pBufferMemoryBarriers    = &postCopyBarrier,
         };
         vkCmdPipelineBarrier2(vkCmd, &postCopyDep);
+    }
+
+    void GpuCullingPass::readbackDrawCount(uint32_t frameIndex)
+    {
+        if (m_gpuCullingUsedLastFrame[frameIndex] && m_drawCountReadbackMapped[frameIndex] != nullptr)
+        {
+            m_drawnChunksCount = *static_cast<const uint32_t*>(m_drawCountReadbackMapped[frameIndex]);
+        }
+    }
+
+    void GpuCullingPass::setDistanceCulling(bool enabled, float maxDistance)
+    {
+        m_distanceCullingEnabled = enabled;
+        m_maxDrawDistance        = maxDistance;
     }
 } // namespace voxl

@@ -5,9 +5,12 @@ Checks: >
   modernize-*,
   performance-*,
   google-default-arguments,
-  -modernize-use-trailing-return-type,
   -bugprone-easily-swappable-parameters,
-  -clang-analyzer-optin.core.EnumCastOutOfRange
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -hicpp-signed-bitwise,
+  -modernize-use-auto,
+  -modernize-use-trailing-return-type,
+  -performance-enum-size
 WarningsAsErrors: ''
 HeaderFilterRegex: 'src[\\/].*'
 FormatStyle: file

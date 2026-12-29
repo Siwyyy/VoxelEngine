@@ -17,14 +17,7 @@ if (ENABLE_CLANG_TIDY)
             "C:/Program Files/Microsoft Visual Studio/2022/Community/VC/Tools/Llvm/x64/bin"
     )
     if (CLANG_TIDY_EXE)
-        set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};
-        -checks=bugprone-*,
-        modernize-*,
-        performance-*,
-        -modernize-use-trailing-return-type,
-        -bugprone-easily-swappable-parameters,
-        -clang-analyzer-optin.core.EnumCastOutOfRange;
-        --extra-arg=/EHsc")
+        set(CMAKE_CXX_CLANG_TIDY "${CLANG_TIDY_EXE};--config-file=${CMAKE_CURRENT_SOURCE_DIR}/.clang-tidy;--extra-arg=/EHsc")
         message(STATUS "Clang-Tidy found and enabled: ${CLANG_TIDY_EXE}")
     else ()
         message(WARNING "Clang-Tidy not found! Code analysis disabled.")

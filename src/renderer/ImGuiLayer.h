@@ -32,8 +32,8 @@ namespace voxl
         ImGuiLayer& operator=(const ImGuiLayer&) = delete;
 
         void init(const ImGuiInitInfo& info);
-        void render(VkCommandBuffer commandBuffer) const;
         void cleanup();
+        void render(VkCommandBuffer commandBuffer) const;
 
         [[nodiscard]] bool isInitialized() const { return m_initialized; }
 

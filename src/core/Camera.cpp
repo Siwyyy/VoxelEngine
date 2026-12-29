@@ -20,7 +20,7 @@ namespace voxl
 
     void Camera::update(const float deltaTime)
     {
-        // Ruch klawiaturą
+        // Keyboard movement
         const float velocity = m_movementSpeed * deltaTime;
         const float yawRad   = glm::radians(m_yaw);
         const glm::vec3 flatFront(cos(yawRad), 0.0f, sin(yawRad));
@@ -37,7 +37,7 @@ namespace voxl
         if (m_actionManager.isActionPressed(InputAction::MoveDown))
             m_position -= m_worldUp * velocity;
 
-        // Obrót myszką
+        // Mouse look
         const glm::vec2 mousePos = Input::getMousePosition();
         const float xPos         = mousePos.x;
         const float yPos         = mousePos.y;
@@ -50,7 +50,7 @@ namespace voxl
         }
 
         float xOffset = xPos - m_lastX;
-        float yOffset = m_lastY - yPos; // Odwrócone, ponieważ koordynaty Y idą od góry do dołu okna
+        float yOffset = m_lastY - yPos; // Reversed since Y-coordinates go from top to bottom of the window
         m_lastX       = xPos;
         m_lastY       = yPos;
 

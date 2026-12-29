@@ -12,7 +12,6 @@
 #include "renderer/RHI/RenderGraph.h"
 #include "renderer/RHI/ResourceHandle.h"
 #include "renderer/RHI/Vulkan/VulkanAccelerationStructure.h"
-#include "renderer/RHI/Vulkan/VulkanBindless.h"
 #include "renderer/RHI/Vulkan/VulkanDevice.h"
 #include "renderer/RHI/Vulkan/VulkanSBT.h"
 #include "renderer/RenderSettings.h"
@@ -34,6 +33,7 @@ namespace voxl
         VoxelGIPass(const VoxelGIPass&)            = delete;
         VoxelGIPass& operator=(const VoxelGIPass&) = delete;
 
+        // Lifecycle & Pass Registration
         void init(rhi::VulkanDevice* device, VkExtent2D extent, VkBuffer megaVertexBuffer, VkBuffer megaIndexBuffer);
         void cleanup();
         void onResize(VkExtent2D extent);
@@ -47,6 +47,7 @@ namespace voxl
                                                    bool enabledByUser,
                                                    const std::vector<Chunk*>& chunks);
 
+        // Queries & GI Outputs
         [[nodiscard]] bool isEnabled() const { return m_rtEnabled; }
         [[nodiscard]] rhi::TextureHandle getGIImageHandle(uint32_t frameIndex) const { return m_giImageHandles[frameIndex % MAX_FRAMES_IN_FLIGHT]; }
         [[nodiscard]] VkImageView getGIImageView(uint32_t frameIndex) const;
@@ -54,6 +55,7 @@ namespace voxl
         [[nodiscard]] uint32_t getGIBindlessIndex(uint32_t frameIndex) const { return m_giBindlessIndices[frameIndex % MAX_FRAMES_IN_FLIGHT]; }
 
     private:
+        // GPU Shader Layouts
         struct RayTracingParamsUBO
         {
             glm::mat4 invView{1.0f};
@@ -75,6 +77,7 @@ namespace voxl
         };
         static_assert(sizeof(GeometryOffset) == 8u, "GeometryOffset must match std430 shader layout");
 
+        // BLAS Cache & Build Types
         struct ChunkMeshKey
         {
             uint32_t vertexOffset = 0u;
@@ -102,11 +105,13 @@ namespace voxl
             uint32_t firstIndex  = 0u;
         };
 
+        // Internal Helpers
         void createGIImages(VkExtent2D extent);
         void destroyGIImages();
         void destroyAllCachedBLAS();
         void updateDescriptorSet(uint32_t frameIndex);
 
+        // Core & Geometry References
         rhi::VulkanDevice* m_device = nullptr;
         bool m_rtEnabled            = false;
 
@@ -115,11 +120,13 @@ namespace voxl
         VkDeviceAddress m_megaVertexAddr = 0u;
         VkDeviceAddress m_megaIndexAddr  = 0u;
 
+        // Acceleration Structure Builder & GI Outputs
         std::unique_ptr<rhi::VulkanAccelerationStructureBuilder> m_asBuilder;
         std::array<rhi::TextureHandle, MAX_FRAMES_IN_FLIGHT> m_giImageHandles{};
         std::array<uint32_t, MAX_FRAMES_IN_FLIGHT> m_giBindlessIndices{};
         VkSampler m_giSampler = VK_NULL_HANDLE;
 
+        // Ray Tracing Pipeline & Descriptors
         VkDescriptorSetLayout m_descriptorSetLayout = VK_NULL_HANDLE;
         VkDescriptorPool m_descriptorPool           = VK_NULL_HANDLE;
         VkPipelineLayout m_pipelineLayout           = VK_NULL_HANDLE;
@@ -127,6 +134,7 @@ namespace voxl
         std::array<VkDescriptorSet, MAX_FRAMES_IN_FLIGHT> m_descriptorSets{};
         rhi::ShaderBindingTable m_sbt;
 
+        // Per-Frame Parameters
         std::array<rhi::BufferHandle, MAX_FRAMES_IN_FLIGHT> m_paramsBuffers{};
         std::array<void*, MAX_FRAMES_IN_FLIGHT> m_paramsMapped{};
 

@@ -10,6 +10,8 @@
 #include "utils/FileSystem.h"
 #include "world/Chunk.h"
 
+#include <ranges>
+
 namespace voxl
 {
     VoxelGIPass::VoxelGIPass()
@@ -373,215 +375,6 @@ namespace voxl
         m_descriptorDirty.fill(true);
     }
 
-    VkImageView VoxelGIPass::getGIImageView(uint32_t frameIndex) const
-    {
-        const uint32_t slot = frameIndex % MAX_FRAMES_IN_FLIGHT;
-        if (m_device == nullptr || !m_giImageHandles[slot].isValid())
-        {
-            return VK_NULL_HANDLE;
-        }
-        return m_device->getVkImageView(m_giImageHandles[slot]);
-    }
-
-    void VoxelGIPass::createGIImages(VkExtent2D extent)
-    {
-        if (m_device == nullptr || extent.width == 0u || extent.height == 0u)
-        {
-            return;
-        }
-
-        rhi::VulkanBindless* bindless = m_device->getBindlessHeap();
-
-        for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
-        {
-            const rhi::TextureDesc giDesc{
-                .width      = extent.width,
-                .height     = extent.height,
-                .mipLevels  = 1u,
-                .format     = VK_FORMAT_R16G16B16A16_SFLOAT,
-                .usage      = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .debugName  = "VoxelGIOutputImage",
-            };
-
-            const auto giRes = m_device->createTexture(giDesc);
-            if (!giRes.has_value())
-            {
-                std::println("Warning: Failed to create Voxel GI output image; skipping RT GI pass.");
-                destroyGIImages();
-                return;
-            }
-            m_giImageHandles[i] = giRes.value();
-
-            if (bindless != nullptr && m_giSampler != VK_NULL_HANDLE)
-            {
-                const VkImageView giImageView = m_device->getVkImageView(m_giImageHandles[i]);
-                if (giImageView != VK_NULL_HANDLE)
-                {
-                    m_giBindlessIndices[i] = bindless->registerSampledImage(giImageView, m_giSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                }
-            }
-        }
-    }
-
-    void VoxelGIPass::destroyGIImages()
-    {
-        if (m_device != nullptr)
-        {
-            rhi::VulkanBindless* bindless = m_device->getBindlessHeap();
-
-            for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
-            {
-                if (bindless != nullptr && m_giBindlessIndices[i] != rhi::VulkanBindless::INVALID_BINDLESS_INDEX)
-                {
-                    bindless->unregisterSampledImage(m_giBindlessIndices[i]);
-                    m_giBindlessIndices[i] = rhi::VulkanBindless::INVALID_BINDLESS_INDEX;
-                }
-
-                if (m_giImageHandles[i].isValid())
-                {
-                    m_device->destroyTexture(m_giImageHandles[i]);
-                    m_giImageHandles[i] = {};
-                }
-            }
-        }
-    }
-
-    void VoxelGIPass::destroyAllCachedBLAS()
-    {
-        if (m_device != nullptr)
-        {
-            for (auto& [chunkPtr, entry] : m_chunkBlasCache)
-            {
-                if (entry.blas.isValid())
-                {
-                    m_device->destroyAccelerationStructure(entry.blas);
-                }
-            }
-        }
-        m_chunkBlasCache.clear();
-    }
-
-    void VoxelGIPass::updateDescriptorSet(uint32_t frameIndex)
-    {
-        if (m_device == nullptr ||
-            m_descriptorSets[frameIndex] == VK_NULL_HANDLE ||
-            !m_giImageHandles[frameIndex].isValid() ||
-            !m_paramsBuffers[frameIndex].isValid() ||
-            !m_geoOffsetBuffer.isValid() ||
-            !m_tlasResult.accelerationStructure.isValid() ||
-            m_megaVertexBuffer == VK_NULL_HANDLE ||
-            m_megaIndexBuffer == VK_NULL_HANDLE)
-        {
-            return;
-        }
-
-        const VkAccelerationStructureKHR vkTlas = m_device->getVkAccelerationStructure(m_tlasResult.accelerationStructure);
-        const VkImageView giImageView           = m_device->getVkImageView(m_giImageHandles[frameIndex]);
-        const VkBuffer uboBuffer                = m_device->getVkBuffer(m_paramsBuffers[frameIndex]);
-        const VkBuffer offsetBuffer             = m_device->getVkBuffer(m_geoOffsetBuffer);
-
-        if (vkTlas == VK_NULL_HANDLE || giImageView == VK_NULL_HANDLE || uboBuffer == VK_NULL_HANDLE || offsetBuffer == VK_NULL_HANDLE)
-        {
-            return;
-        }
-
-        const VkWriteDescriptorSetAccelerationStructureKHR asWrite{
-            .sType                      = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
-            .accelerationStructureCount = 1u,
-            .pAccelerationStructures    = &vkTlas,
-        };
-
-        const VkDescriptorImageInfo giImageInfo{
-            .imageView   = giImageView,
-            .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-        };
-
-        const VkDescriptorBufferInfo uboInfo{
-            .buffer = uboBuffer,
-            .offset = 0u,
-            .range  = sizeof(RayTracingParamsUBO),
-        };
-
-        const VkDescriptorBufferInfo offsetInfo{
-            .buffer = offsetBuffer,
-            .offset = 0u,
-            .range  = VK_WHOLE_SIZE,
-        };
-
-        const VkDescriptorBufferInfo megaVbInfo{
-            .buffer = m_megaVertexBuffer,
-            .offset = 0u,
-            .range  = VK_WHOLE_SIZE,
-        };
-
-        const VkDescriptorBufferInfo megaIbInfo{
-            .buffer = m_megaIndexBuffer,
-            .offset = 0u,
-            .range  = VK_WHOLE_SIZE,
-        };
-
-        const std::array<VkWriteDescriptorSet, 6u> writes = {
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .pNext           = &asWrite,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 0u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
-            },
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 1u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                .pImageInfo      = &giImageInfo,
-            },
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 2u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                .pBufferInfo     = &uboInfo,
-            },
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 3u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .pBufferInfo     = &offsetInfo,
-            },
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 4u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .pBufferInfo     = &megaVbInfo,
-            },
-            VkWriteDescriptorSet{
-                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                .dstSet          = m_descriptorSets[frameIndex],
-                .dstBinding      = 5u,
-                .dstArrayElement = 0u,
-                .descriptorCount = 1u,
-                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                .pBufferInfo     = &megaIbInfo,
-            },
-        };
-
-        vkUpdateDescriptorSets(m_device->getVkDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0u, nullptr);
-        m_descriptorDirty[frameIndex] = false;
-    }
-
     rhi::RGTextureHandle VoxelGIPass::addPass(rhi::RenderGraph& renderGraph,
                                               uint32_t frameIndex,
                                               VkExtent2D extent,
@@ -807,7 +600,7 @@ namespace voxl
                                 geoOffsets.reserve(count);
 
                                 uint32_t instanceIdx = 0u;
-                                for (const auto& [chunkPtr, entry] : m_chunkBlasCache)
+                                for (const auto& entry : m_chunkBlasCache | std::views::values)
                                 {
                                     if (instanceIdx >= maxInstances)
                                     {
@@ -839,7 +632,7 @@ namespace voxl
 
                                 if (!instances.empty())
                                 {
-                                    const uint64_t offsetBytes = static_cast<uint64_t>(geoOffsets.size()) * sizeof(GeometryOffset);
+                                    const uint64_t offsetBytes = geoOffsets.size() * sizeof(GeometryOffset);
                                     auto newOffsetBufRes       = m_device->createBuffer(rhi::BufferDesc{
                                         .size       = offsetBytes,
                                         .usage      = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -854,7 +647,7 @@ namespace voxl
                                         void* mappedOffsets                     = m_device->getMappedBufferData(newOffsetBuffer);
                                         if (mappedOffsets != nullptr)
                                         {
-                                            std::memcpy(mappedOffsets, geoOffsets.data(), static_cast<size_t>(offsetBytes));
+                                            std::memcpy(mappedOffsets, geoOffsets.data(), offsetBytes);
 
                                             auto tlasRes = m_asBuilder->buildTLAS(
                                                 nativeCmd,
@@ -907,5 +700,214 @@ namespace voxl
                             rtCmd.traceRays(m_sbt.getRegions(), extent.width, extent.height, 1u); });
 
         return rgGIOutput;
+    }
+
+    void VoxelGIPass::updateDescriptorSet(uint32_t frameIndex)
+    {
+        if (m_device == nullptr ||
+            m_descriptorSets[frameIndex] == VK_NULL_HANDLE ||
+            !m_giImageHandles[frameIndex].isValid() ||
+            !m_paramsBuffers[frameIndex].isValid() ||
+            !m_geoOffsetBuffer.isValid() ||
+            !m_tlasResult.accelerationStructure.isValid() ||
+            m_megaVertexBuffer == VK_NULL_HANDLE ||
+            m_megaIndexBuffer == VK_NULL_HANDLE)
+        {
+            return;
+        }
+
+        const VkAccelerationStructureKHR vkTlas = m_device->getVkAccelerationStructure(m_tlasResult.accelerationStructure);
+        const VkImageView giImageView           = m_device->getVkImageView(m_giImageHandles[frameIndex]);
+        const VkBuffer uboBuffer                = m_device->getVkBuffer(m_paramsBuffers[frameIndex]);
+        const VkBuffer offsetBuffer             = m_device->getVkBuffer(m_geoOffsetBuffer);
+
+        if (vkTlas == VK_NULL_HANDLE || giImageView == VK_NULL_HANDLE || uboBuffer == VK_NULL_HANDLE || offsetBuffer == VK_NULL_HANDLE)
+        {
+            return;
+        }
+
+        const VkWriteDescriptorSetAccelerationStructureKHR asWrite{
+            .sType                      = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
+            .accelerationStructureCount = 1u,
+            .pAccelerationStructures    = &vkTlas,
+        };
+
+        const VkDescriptorImageInfo giImageInfo{
+            .imageView   = giImageView,
+            .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+        };
+
+        const VkDescriptorBufferInfo uboInfo{
+            .buffer = uboBuffer,
+            .offset = 0u,
+            .range  = sizeof(RayTracingParamsUBO),
+        };
+
+        const VkDescriptorBufferInfo offsetInfo{
+            .buffer = offsetBuffer,
+            .offset = 0u,
+            .range  = VK_WHOLE_SIZE,
+        };
+
+        const VkDescriptorBufferInfo megaVbInfo{
+            .buffer = m_megaVertexBuffer,
+            .offset = 0u,
+            .range  = VK_WHOLE_SIZE,
+        };
+
+        const VkDescriptorBufferInfo megaIbInfo{
+            .buffer = m_megaIndexBuffer,
+            .offset = 0u,
+            .range  = VK_WHOLE_SIZE,
+        };
+
+        const std::array<VkWriteDescriptorSet, 6u> writes = {
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .pNext           = &asWrite,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 0u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+            },
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 1u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                .pImageInfo      = &giImageInfo,
+            },
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 2u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                .pBufferInfo     = &uboInfo,
+            },
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 3u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .pBufferInfo     = &offsetInfo,
+            },
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 4u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .pBufferInfo     = &megaVbInfo,
+            },
+            VkWriteDescriptorSet{
+                .sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                .dstSet          = m_descriptorSets[frameIndex],
+                .dstBinding      = 5u,
+                .dstArrayElement = 0u,
+                .descriptorCount = 1u,
+                .descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .pBufferInfo     = &megaIbInfo,
+            },
+        };
+
+        vkUpdateDescriptorSets(m_device->getVkDevice(), writes.size(), writes.data(), 0u, nullptr);
+        m_descriptorDirty[frameIndex] = false;
+    }
+
+    void VoxelGIPass::createGIImages(VkExtent2D extent)
+    {
+        if (m_device == nullptr || extent.width == 0u || extent.height == 0u)
+        {
+            return;
+        }
+
+        rhi::VulkanBindless* bindless = m_device->getBindlessHeap();
+
+        for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
+        {
+            const rhi::TextureDesc giDesc{
+                .width      = extent.width,
+                .height     = extent.height,
+                .mipLevels  = 1u,
+                .format     = VK_FORMAT_R16G16B16A16_SFLOAT,
+                .usage      = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .debugName  = "VoxelGIOutputImage",
+            };
+
+            const auto giRes = m_device->createTexture(giDesc);
+            if (!giRes.has_value())
+            {
+                std::println("Warning: Failed to create Voxel GI output image; skipping RT GI pass.");
+                destroyGIImages();
+                return;
+            }
+            m_giImageHandles[i] = giRes.value();
+
+            if (bindless != nullptr && m_giSampler != VK_NULL_HANDLE)
+            {
+                const VkImageView giImageView = m_device->getVkImageView(m_giImageHandles[i]);
+                if (giImageView != VK_NULL_HANDLE)
+                {
+                    m_giBindlessIndices[i] = bindless->registerSampledImage(giImageView, m_giSampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                }
+            }
+        }
+    }
+
+    void VoxelGIPass::destroyGIImages()
+    {
+        if (m_device != nullptr)
+        {
+            rhi::VulkanBindless* bindless = m_device->getBindlessHeap();
+
+            for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
+            {
+                if (bindless != nullptr && m_giBindlessIndices[i] != rhi::VulkanBindless::INVALID_BINDLESS_INDEX)
+                {
+                    bindless->unregisterSampledImage(m_giBindlessIndices[i]);
+                    m_giBindlessIndices[i] = rhi::VulkanBindless::INVALID_BINDLESS_INDEX;
+                }
+
+                if (m_giImageHandles[i].isValid())
+                {
+                    m_device->destroyTexture(m_giImageHandles[i]);
+                    m_giImageHandles[i] = {};
+                }
+            }
+        }
+    }
+
+    void VoxelGIPass::destroyAllCachedBLAS()
+    {
+        if (m_device != nullptr)
+        {
+            for (auto& entry : m_chunkBlasCache | std::views::values)
+            {
+                if (entry.blas.isValid())
+                {
+                    m_device->destroyAccelerationStructure(entry.blas);
+                }
+            }
+        }
+        m_chunkBlasCache.clear();
+    }
+
+    VkImageView VoxelGIPass::getGIImageView(uint32_t frameIndex) const
+    {
+        const uint32_t slot = frameIndex % MAX_FRAMES_IN_FLIGHT;
+        if (m_device == nullptr || !m_giImageHandles[slot].isValid())
+        {
+            return VK_NULL_HANDLE;
+        }
+        return m_device->getVkImageView(m_giImageHandles[slot]);
     }
 } // namespace voxl

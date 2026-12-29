@@ -48,28 +48,26 @@ namespace voxl
         ~Chunk();
 
         void generateTerrain();
+        void buildMesh();
+        void applyNewMesh();
 
-        [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
-
-        void setNeighbor(int32_t direction, const std::weak_ptr<Chunk>& neighbor) { m_neighbors[direction] = neighbor; }
+        bool save(const std::string& filepath);
+        bool load(const std::string& filepath);
 
         bool setBlock(int32_t x, int32_t y, int32_t z, Block block);
         [[nodiscard]] Block getBlock(int32_t x, int32_t y, int32_t z) const;
 
-        bool save(const std::string& filepath);
-        bool load(const std::string& filepath);
+        void setNeighbor(int32_t direction, const std::weak_ptr<Chunk>& neighbor) { m_neighbors[direction] = neighbor; }
         void setDirty(const bool dirty) { m_isDirty = dirty; }
         void setSaveDirty(const bool dirty) { m_isSaveDirty = dirty; }
         void setHighPriorityMesh(const bool priority) { m_highPriorityMesh = priority; }
+        void setMeshing(bool m) { m_isMeshing = m; }
+
+        [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
         [[nodiscard]] bool isDirty() const { return m_isDirty; }
         [[nodiscard]] bool isSaveDirty() const { return m_isSaveDirty; }
         [[nodiscard]] bool isHighPriorityMesh() const { return m_highPriorityMesh; }
-
-        void buildMesh();
-        void applyNewMesh();
         [[nodiscard]] bool isMeshReady() const { return m_meshReady; }
-
-        void setMeshing(bool m) { m_isMeshing = m; }
         [[nodiscard]] bool isMeshing() const { return m_isMeshing; }
         [[nodiscard]] uint32_t getIndexCount() const { return m_indexCount; }
 
@@ -78,6 +76,11 @@ namespace voxl
         [[nodiscard]] uint32_t getIndexOffset() const { return m_indexAllocation->offset; }
 
     private:
+        [[nodiscard]] bool isFaceVisible(int32_t x, int32_t y, int32_t z) const;
+
+        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int32_t x, int32_t y, int32_t z, int32_t faceIndex,
+                     Block block) const;
+
         glm::vec3 m_position;
         std::array<std::weak_ptr<Chunk>, 6> m_neighbors; // X-, X+, Y-, Y+, Z-, Z+
 
@@ -99,10 +102,5 @@ namespace voxl
         std::optional<BlockAllocation> m_indexAllocation;
         std::optional<BlockAllocation> m_newVertexAllocation;
         std::optional<BlockAllocation> m_newIndexAllocation;
-
-        [[nodiscard]] bool isFaceVisible(int32_t x, int32_t y, int32_t z) const;
-
-        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int32_t x, int32_t y, int32_t z, int32_t faceIndex,
-                     Block block) const;
     };
 } // namespace voxl

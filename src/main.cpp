@@ -3,7 +3,6 @@
 #include "core/Log.h"
 #include "core/VoxelEngine.h"
 
-
 int main()
 {
     voxl::Log::init();

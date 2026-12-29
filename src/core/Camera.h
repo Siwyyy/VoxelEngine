@@ -12,6 +12,10 @@ namespace voxl
         Camera(glm::vec3 startPosition, glm::vec3 startUp, float startYaw, float startPitch, const ActionManager& actionManager);
 
         void update(float deltaTime);
+        void resetMouse()
+        {
+            m_firstMouse = true;
+        }
 
         [[nodiscard]] glm::mat4 getViewMatrix() const;
         [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
@@ -26,11 +30,6 @@ namespace voxl
             m_yaw   = yaw;
             m_pitch = pitch;
             updateCameraVectors();
-        }
-
-        void resetMouse()
-        {
-            m_firstMouse = true;
         }
 
     private:

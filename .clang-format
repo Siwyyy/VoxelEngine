@@ -57,7 +57,8 @@ PointerAlignment: Left
 Standard: Latest
 TabWidth: 4
 UseTab: Never
-SortIncludes: false
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
 TypeNames:
   - Vertex
   - BlockAllocation

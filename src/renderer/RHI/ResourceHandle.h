@@ -4,94 +4,92 @@
 #include <cstdint>
 #include <variant>
 
-namespace voxl
+namespace voxl::rhi
 {
-    namespace rhi
+
+    // noinspection CppTemplateParameterNeverUsed
+    template <typename Tag>
+    struct ResourceHandle
     {
+        uint64_t id;
 
-        template <typename Tag>
-        struct ResourceHandle
+        static constexpr uint64_t kInvalidId = ~0ULL;
+
+        constexpr ResourceHandle()
+            : id(kInvalidId)
         {
-            uint64_t id;
+        }
 
-            static constexpr uint64_t kInvalidId = ~0ULL;
-
-            constexpr ResourceHandle()
-                : id(kInvalidId)
-            {
-            }
-
-            constexpr explicit ResourceHandle(uint64_t rawId)
-                : id(rawId)
-            {
-            }
-
-            constexpr ResourceHandle(uint32_t index, uint32_t generation)
-                : id((static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index))
-            {
-            }
-
-            [[nodiscard]] constexpr bool isValid() const
-            {
-                return id != kInvalidId;
-            }
-
-            [[nodiscard]] constexpr uint32_t getIndex() const
-            {
-                return static_cast<uint32_t>(id & 0xFFFFFFFFULL);
-            }
-
-            [[nodiscard]] constexpr uint32_t getGeneration() const
-            {
-                return static_cast<uint32_t>((id >> 32) & 0xFFFFFFFFULL);
-            }
-
-            auto operator<=>(const ResourceHandle&) const = default;
-        };
-
-        struct BufferTag
+        constexpr explicit ResourceHandle(uint64_t rawId)
+            : id(rawId)
         {
-        };
-        struct TextureTag
-        {
-        };
-        struct SamplerTag
-        {
-        };
-        struct ShaderTag
-        {
-        };
-        struct PipelineTag
-        {
-        };
-        struct FuturePipelineTag
-        {
-        };
-        struct MemoryHeapTag
-        {
-        };
-        struct SwapchainTag
-        {
-        };
-        struct TimelineSemaphoreTag
-        {
-        };
-        struct AccelerationStructureTag
-        {
-        };
+        }
 
-        using BufferHandle                = ResourceHandle<BufferTag>;
-        using TextureHandle               = ResourceHandle<TextureTag>;
-        using SamplerHandle               = ResourceHandle<SamplerTag>;
-        using ShaderHandle                = ResourceHandle<ShaderTag>;
-        using PipelineHandle              = ResourceHandle<PipelineTag>;
-        using FuturePipelineHandle        = ResourceHandle<FuturePipelineTag>;
-        using MemoryHeapHandle            = ResourceHandle<MemoryHeapTag>;
-        using SwapchainHandle             = ResourceHandle<SwapchainTag>;
-        using TimelineSemaphoreHandle     = ResourceHandle<TimelineSemaphoreTag>;
-        using AccelerationStructureHandle = ResourceHandle<AccelerationStructureTag>;
+        constexpr ResourceHandle(uint32_t index, uint32_t generation)
+            : id((static_cast<uint64_t>(generation) << 32) | static_cast<uint64_t>(index))
+        {
+        }
 
-        using ResourceVariant = std::variant<BufferHandle, TextureHandle>;
+        [[nodiscard]] constexpr bool isValid() const
+        {
+            return id != kInvalidId;
+        }
 
-    } // namespace rhi
-} // namespace voxl
+        [[nodiscard]] constexpr uint32_t getIndex() const
+        {
+            return static_cast<uint32_t>(id & 0xFFFFFFFFULL);
+        }
+
+        [[nodiscard]] constexpr uint32_t getGeneration() const
+        {
+            return static_cast<uint32_t>((id >> 32) & 0xFFFFFFFFULL);
+        }
+
+        auto operator<=>(const ResourceHandle&) const = default;
+    };
+
+    struct BufferTag
+    {
+    };
+    struct TextureTag
+    {
+    };
+    struct SamplerTag
+    {
+    };
+    struct ShaderTag
+    {
+    };
+    struct PipelineTag
+    {
+    };
+    struct FuturePipelineTag
+    {
+    };
+    struct MemoryHeapTag
+    {
+    };
+    struct SwapchainTag
+    {
+    };
+    struct TimelineSemaphoreTag
+    {
+    };
+    struct AccelerationStructureTag
+    {
+    };
+
+    using BufferHandle                = ResourceHandle<BufferTag>;
+    using TextureHandle               = ResourceHandle<TextureTag>;
+    using SamplerHandle               = ResourceHandle<SamplerTag>;
+    using ShaderHandle                = ResourceHandle<ShaderTag>;
+    using PipelineHandle              = ResourceHandle<PipelineTag>;
+    using FuturePipelineHandle        = ResourceHandle<FuturePipelineTag>;
+    using MemoryHeapHandle            = ResourceHandle<MemoryHeapTag>;
+    using SwapchainHandle             = ResourceHandle<SwapchainTag>;
+    using TimelineSemaphoreHandle     = ResourceHandle<TimelineSemaphoreTag>;
+    using AccelerationStructureHandle = ResourceHandle<AccelerationStructureTag>;
+
+    using ResourceVariant = std::variant<BufferHandle, TextureHandle>;
+
+} // namespace voxl::rhi

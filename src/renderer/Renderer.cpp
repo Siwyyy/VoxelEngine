@@ -94,7 +94,7 @@ namespace voxl
 
         m_gpuCullingPass.init(m_device, m_pipelineManager.get());
 
-        const VkExtent2D initialExtent = swapchain->isOccluded() ? VkExtent2D{0u, 0u} : swapchain->getExtent();
+        const VkExtent2D initialExtent = swapchain->isOccluded() ? VkExtent2D{.width = 0u, .height = 0u} : swapchain->getExtent();
         m_voxelGIPass.init(m_device, initialExtent, m_megaVertexBuffer->getBuffer(), m_megaIndexBuffer->getBuffer());
         updateGraphicsDescriptorSets();
 
@@ -196,16 +196,6 @@ namespace voxl
         }
     }
 
-    bool Renderer::isOccluded() const
-    {
-        if (!m_rhi || !m_swapchainHandle.isValid())
-        {
-            return true;
-        }
-        const rhi::VulkanSwapchain* swapchain = m_rhi->getVulkanSwapchain(m_swapchainHandle);
-        return swapchain == nullptr || swapchain->isOccluded();
-    }
-
     void Renderer::onResize(uint32_t width, uint32_t height)
     {
         if (!m_rhi || !m_swapchainHandle.isValid())
@@ -233,6 +223,16 @@ namespace voxl
             m_firstFrame.fill(true);
             m_gpuCullingPass.onResize();
         }
+    }
+
+    bool Renderer::isOccluded() const
+    {
+        if (!m_rhi || !m_swapchainHandle.isValid())
+        {
+            return true;
+        }
+        const rhi::VulkanSwapchain* swapchain = m_rhi->getVulkanSwapchain(m_swapchainHandle);
+        return swapchain == nullptr || swapchain->isOccluded();
     }
 
     void Renderer::drawFrame(const glm::mat4& viewMatrix, const std::vector<Chunk*>& chunks)
@@ -332,6 +332,364 @@ namespace voxl
         }
     }
 
+    void Renderer::recordCommandBuffer(rhi::IGraphicsCommandList* cmdList,
+                                       uint32_t frameIndex,
+                                       uint32_t imageIndex,
+                                       const glm::mat4& viewMatrix,
+                                       const std::vector<Chunk*>& chunks)
+    {
+        auto* vkCmdList             = static_cast<rhi::VulkanCommandList*>(cmdList);
+        const VkCommandBuffer vkCmd = vkCmdList->getVkCommandBuffer();
+
+        const rhi::VulkanSwapchain* swapchain = m_rhi->getVulkanSwapchain(m_swapchainHandle);
+        const VkExtent2D swapchainExtent      = swapchain->getExtent();
+        const VkImage swapchainImage          = swapchain->getImage(imageIndex);
+        const VkImageView swapchainImageView  = swapchain->getImageView(imageIndex);
+        const VkImageView depthImageView      = m_device->getVkImageView(m_depthTextureHandles[frameIndex]);
+
+        // Resolve async scene pipelines (blocking only once if still compiling)
+        if (m_resolvedGraphicsPipeline == VK_NULL_HANDLE && m_pipelineManager && m_graphicsPipelineHandle.isValid())
+        {
+            m_resolvedGraphicsPipeline = m_pipelineManager->tryGetPipeline(m_graphicsPipelineHandle);
+            if (m_resolvedGraphicsPipeline == VK_NULL_HANDLE)
+            {
+                if (const auto resolved = m_pipelineManager->resolvePipeline(m_graphicsPipelineHandle); resolved.has_value())
+                {
+                    m_resolvedGraphicsPipeline = resolved.value();
+                }
+            }
+        }
+
+        if (m_resolvedSkyPipeline == VK_NULL_HANDLE && m_pipelineManager && m_skyPipelineHandle.isValid())
+        {
+            m_resolvedSkyPipeline = m_pipelineManager->tryGetPipeline(m_skyPipelineHandle);
+            if (m_resolvedSkyPipeline == VK_NULL_HANDLE)
+            {
+                if (const auto resolved = m_pipelineManager->resolvePipeline(m_skyPipelineHandle); resolved.has_value())
+                {
+                    m_resolvedSkyPipeline = resolved.value();
+                }
+            }
+        }
+
+        m_gpuCullingPass.setDistanceCulling(m_settings.enableDistanceCulling, m_settings.maxDrawDistance);
+
+        const glm::mat4 projOriginal = glm::perspective(glm::radians(45.0f),
+                                                        static_cast<float>(swapchainExtent.width) / static_cast<float>(swapchainExtent.height),
+                                                        0.1f, 100.0f);
+
+        glm::mat4 proj = projOriginal;
+        proj[1][1] *= -1.0f;
+
+        const glm::mat4 vpOriginal = projOriginal * viewMatrix;
+        const Frustum frustum(vpOriginal);
+        const glm::vec3 cameraPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+
+        const glm::mat4 vp    = proj * viewMatrix;
+        const glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(0.05f));
+        const glm::mat4 mvp   = vp * model;
+
+        const AtmosphereParams atmosphere = computeAtmosphereParams(m_settings);
+
+        cmdList->begin();
+
+        vkCmdResetQueryPool(vkCmd, m_queryPool, frameIndex * 2u, 2u);
+        vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_queryPool, frameIndex * 2u);
+
+        if (!m_fallbackGITransitioned && m_fallbackGITextureHandle.isValid())
+        {
+            const VkImage fallbackImage = m_device->getVkImage(m_fallbackGITextureHandle);
+            if (fallbackImage != VK_NULL_HANDLE)
+            {
+                const VkImageMemoryBarrier2 barrier{
+                    .sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                    .srcStageMask        = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                    .srcAccessMask       = VK_ACCESS_2_NONE,
+                    .dstStageMask        = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    .dstAccessMask       = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                    .oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED,
+                    .newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                    .image               = fallbackImage,
+                    .subresourceRange    = {
+                        .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .baseMipLevel   = 0u,
+                        .levelCount     = 1u,
+                        .baseArrayLayer = 0u,
+                        .layerCount     = 1u,
+                    },
+                };
+                const VkDependencyInfo depInfo{
+                    .sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                    .imageMemoryBarrierCount = 1u,
+                    .pImageMemoryBarriers    = &barrier,
+                };
+                vkCmdPipelineBarrier2(vkCmd, &depInfo);
+                m_fallbackGITransitioned = true;
+            }
+        }
+
+        m_renderGraph->reset(frameIndex);
+
+        const rhi::RGTextureHandle rgSwapchain = m_renderGraph->importTexture(
+            "SwapchainBackbuffer",
+            swapchainImage,
+            VK_IMAGE_ASPECT_COLOR_BIT,
+            rhi::ResourceState{
+                .stageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                .accessMask = VK_ACCESS_2_NONE,
+                .layout     = VK_IMAGE_LAYOUT_UNDEFINED,
+            },
+            rhi::ResourceState{
+                .stageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
+                .accessMask = VK_ACCESS_2_NONE,
+                .layout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            },
+            swapchainImageView);
+
+        const rhi::RGTextureHandle rgDepth = m_renderGraph->importTexture(
+            "DepthBuffer",
+            m_depthTextureHandles[frameIndex],
+            rhi::ResourceState{
+                .stageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                .accessMask = VK_ACCESS_2_NONE,
+                .layout     = VK_IMAGE_LAYOUT_UNDEFINED,
+            });
+
+        const rhi::RGTextureHandle rgSceneHDR = m_renderGraph->createTransientTexture(
+            "SceneHDRColor",
+            rhi::TextureDesc{
+                .width      = swapchainExtent.width,
+                .height     = swapchainExtent.height,
+                .mipLevels  = 1u,
+                .format     = HDR_COLOR_FORMAT,
+                .usage      = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .debugName  = "SceneHDRColor",
+            });
+
+        const rhi::RGTextureHandle rgGIOutput = m_voxelGIPass.addPass(
+            *m_renderGraph,
+            frameIndex,
+            swapchainExtent,
+            viewMatrix,
+            proj,
+            atmosphere,
+            m_settings.enableRayTracingGI,
+            chunks);
+
+        if (m_sceneLightingMapped[frameIndex] != nullptr)
+        {
+            const SceneLightingUBO ubo{
+                .invViewProj     = glm::inverse(vp),
+                .cameraPos       = glm::vec4(cameraPos, m_settings.timeOfDay),
+                .sunDirection    = glm::vec4(atmosphere.sunDirection, m_settings.sunIntensity),
+                .lightDirection  = glm::vec4(atmosphere.lightDirection, atmosphere.lightIntensity),
+                .sunColor        = glm::vec4(atmosphere.lightColor, atmosphere.dayFactor),
+                .skyZenithColor  = glm::vec4(atmosphere.skyZenithColor, m_settings.ambientStrength),
+                .skyHorizonColor = glm::vec4(atmosphere.skyHorizonColor, atmosphere.twilightFactor),
+                .groundColor     = glm::vec4(atmosphere.groundColor, m_settings.fogStart),
+                .fogParams       = glm::vec4(atmosphere.fogColor, m_settings.fogDensity),
+                .giParams        = glm::vec4(
+                    1.0f / static_cast<float>(swapchainExtent.width),
+                    1.0f / static_cast<float>(swapchainExtent.height),
+                    (rgGIOutput != rhi::INVALID_RG_HANDLE) ? 1.0f : 0.0f,
+                    m_settings.giBlendFactor),
+            };
+            std::memcpy(m_sceneLightingMapped[frameIndex], &ubo, sizeof(SceneLightingUBO));
+        }
+
+        const GpuCullingPass::FrameOutput cullOutput = m_gpuCullingPass.prepareAndAddPasses(
+            *m_renderGraph,
+            frameIndex,
+            frustum,
+            cameraPos,
+            chunks);
+
+        // Pass 1: HDR Sky + Voxel Geometry into RenderGraph transient HDR texture
+        rhi::RGPass& sceneHDRPass = m_renderGraph->addPass("SceneHDRPass")
+                                        .writeTexture(rgSceneHDR,
+                                                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                                      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+                                        .writeTexture(rgDepth,
+                                                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                                      VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+
+        if (cullOutput.dispatchGpuCulling)
+        {
+            sceneHDRPass
+                .readBuffer(cullOutput.rgIndirectOut, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT)
+                .readBuffer(cullOutput.rgDrawCount, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
+        }
+
+        if (rgGIOutput != rhi::INVALID_RG_HANDLE)
+        {
+            sceneHDRPass.readTexture(rgGIOutput,
+                                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        }
+
+        const GraphicsPushConstants pushConstants{
+            .mvp   = mvp,
+            .model = model,
+        };
+
+        sceneHDRPass.setExecute([this, frameIndex, swapchainExtent, rgSceneHDR, depthImageView, pushConstants, cullOutput](rhi::VulkanCommandList& cmd)
+                                {
+                                    const VkImageView hdrImageView = m_renderGraph->getVkImageView(rgSceneHDR);
+                                    if (hdrImageView == VK_NULL_HANDLE)
+                                    {
+                                        return;
+                                    }
+
+                                    const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
+
+                                    const VkRenderingAttachmentInfo colorAttachmentInfo{
+                                        .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                        .imageView   = hdrImageView,
+                                        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                        .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                        .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
+                                        .clearValue  = {
+                                            .color = {{0.0f, 0.0f, 0.0f, 1.0f}},
+                                        },
+                                    };
+
+                                    const VkRenderingAttachmentInfo depthAttachmentInfo{
+                                        .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                        .imageView   = depthImageView,
+                                        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                        .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                        .storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                        .clearValue  = {
+                                            .depthStencil = {.depth = 1.0f, .stencil = 0u},
+                                        },
+                                    };
+
+                                    const VkRenderingInfo renderingInfo{
+                                        .sType      = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                        .renderArea = {
+                                            .offset = {.x = 0, .y = 0},
+                                            .extent = swapchainExtent,
+                                        },
+                                        .layerCount           = 1u,
+                                        .colorAttachmentCount = 1u,
+                                        .pColorAttachments    = &colorAttachmentInfo,
+                                        .pDepthAttachment     = &depthAttachmentInfo,
+                                    };
+
+                                    cmd.beginRendering(renderingInfo);
+
+                                    cmd.setViewport(0.0f, 0.0f,
+                                                    static_cast<float>(swapchainExtent.width),
+                                                    static_cast<float>(swapchainExtent.height),
+                                                    0.0f, 1.0f);
+                                    cmd.setScissor(0, 0, swapchainExtent.width, swapchainExtent.height);
+
+                                    if (m_graphicsDescriptorSets[frameIndex] != VK_NULL_HANDLE)
+                                    {
+                                        vkCmdBindDescriptorSets(nativeCmd,
+                                                                VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                                                m_graphicsPipelineLayout,
+                                                                0u,
+                                                                1u,
+                                                                &m_graphicsDescriptorSets[frameIndex],
+                                                                0u,
+                                                                nullptr);
+                                    }
+
+                                    // 1. Procedural HDR Sky
+                                    if (m_resolvedSkyPipeline != VK_NULL_HANDLE)
+                                    {
+                                        vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedSkyPipeline);
+                                        cmd.draw(3u, 1u, 0u, 0u);
+                                    }
+
+                                    // 2. Voxel World Geometry
+                                    if (m_resolvedGraphicsPipeline != VK_NULL_HANDLE && cullOutput.drawCmdCount > 0u)
+                                    {
+                                        vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedGraphicsPipeline);
+
+                                        cmd.pushConstants(m_graphicsPipelineLayout,
+                                                          VK_SHADER_STAGE_VERTEX_BIT,
+                                                          0u,
+                                                          sizeof(GraphicsPushConstants),
+                                                          &pushConstants);
+
+                                        const std::array vertexBuffers            = {m_megaVertexBuffer->getBuffer()};
+                                        constexpr std::array<VkDeviceSize, 1> offsets = {0u};
+                                        vkCmdBindVertexBuffers(nativeCmd, 0u, 1u, vertexBuffers.data(), offsets.data());
+                                        vkCmdBindIndexBuffer(nativeCmd, m_megaIndexBuffer->getBuffer(), 0u, VK_INDEX_TYPE_UINT32);
+
+                                        m_gpuCullingPass.recordDraw(cmd, frameIndex, cullOutput);
+                                    }
+
+                                    cmd.endRendering(); });
+
+        // Pass 2: HDR Bloom + ACES Filmic Tone Mapping + ImGui onto SDR Swapchain
+        m_renderGraph->addPass("HDRPostProcessAndImGui")
+            .setSideEffect(true)
+            .readTexture(rgSceneHDR,
+                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+            .writeTexture(rgSwapchain,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
+            .setExecute([this, frameIndex, swapchainExtent, swapchainImageView, rgSceneHDR](rhi::VulkanCommandList& cmd)
+                        {
+                            const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
+                            const VkImageView hdrImageView  = m_renderGraph->getVkImageView(rgSceneHDR);
+
+                            const VkRenderingAttachmentInfo colorAttachmentInfo{
+                                .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                .imageView   = swapchainImageView,
+                                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
+                                .clearValue  = {
+                                    .color = {{0.0f, 0.0f, 0.0f, 1.0f}},
+                                },
+                            };
+
+                            const VkRenderingInfo renderingInfo{
+                                .sType      = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                                .renderArea = {
+                                    .offset = {.x = 0, .y = 0},
+                                    .extent = swapchainExtent,
+                                },
+                                .layerCount           = 1u,
+                                .colorAttachmentCount = 1u,
+                                .pColorAttachments    = &colorAttachmentInfo,
+                                .pDepthAttachment     = nullptr,
+                            };
+
+                            cmd.beginRendering(renderingInfo);
+
+                            m_postProcessPass.record(cmd, frameIndex, hdrImageView, swapchainExtent, m_settings);
+                            m_imguiLayer.render(nativeCmd);
+
+                            cmd.endRendering(); });
+
+        if (const auto compileRes = m_renderGraph->compile(); !compileRes.has_value())
+        {
+            throw std::runtime_error("Failed to compile RenderGraph!");
+        }
+
+        m_renderGraph->execute(*vkCmdList);
+
+        m_gpuCullingPass.recordReadbackCopy(cmdList, frameIndex, cullOutput);
+
+        vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_queryPool, frameIndex * 2u + 1u);
+
+        cmdList->end();
+    }
+
     void Renderer::createDepthResources()
     {
         const rhi::VulkanSwapchain* swapchain = m_rhi->getVulkanSwapchain(m_swapchainHandle);
@@ -340,8 +698,8 @@ namespace voxl
             return;
         }
 
-        const VkExtent2D extent = swapchain->getExtent();
-        if (extent.width == 0u || extent.height == 0u)
+        const auto [width, height] = swapchain->getExtent();
+        if (width == 0u || height == 0u)
         {
             return;
         }
@@ -349,8 +707,8 @@ namespace voxl
         for (uint32_t i = 0u; i < MAX_FRAMES_IN_FLIGHT; ++i)
         {
             const rhi::TextureDesc depthDesc{
-                .width      = extent.width,
-                .height     = extent.height,
+                .width      = width,
+                .height     = height,
                 .mipLevels  = 1u,
                 .format     = m_depthFormat,
                 .usage      = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
@@ -380,22 +738,6 @@ namespace voxl
                 }
             }
         }
-    }
-
-    void Renderer::createQueryPool()
-    {
-        constexpr VkQueryPoolCreateInfo queryPoolInfo{
-            .sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
-            .queryType  = VK_QUERY_TYPE_TIMESTAMP,
-            .queryCount = MAX_FRAMES_IN_FLIGHT * 2u,
-        };
-
-        if (vkCreateQueryPool(getDevice(), &queryPoolInfo, nullptr, &m_queryPool) != VK_SUCCESS)
-        {
-            throw std::runtime_error("Failed to create query pool!");
-        }
-
-        m_timestampPeriod = m_device->getDeviceLimits().timestampPeriod;
     }
 
     void Renderer::createFallbackGIResources()
@@ -747,366 +1089,32 @@ namespace voxl
                 },
             };
 
-            vkUpdateDescriptorSets(getDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0u, nullptr);
+            vkUpdateDescriptorSets(getDevice(), writes.size(), writes.data(), 0u, nullptr);
         }
     }
 
-    void Renderer::recordCommandBuffer(rhi::IGraphicsCommandList* cmdList,
-                                       uint32_t frameIndex,
-                                       uint32_t imageIndex,
-                                       const glm::mat4& viewMatrix,
-                                       const std::vector<Chunk*>& chunks)
+    void Renderer::createQueryPool()
     {
-        auto* vkCmdList             = static_cast<rhi::VulkanCommandList*>(cmdList);
-        const VkCommandBuffer vkCmd = vkCmdList->getVkCommandBuffer();
-
-        const rhi::VulkanSwapchain* swapchain = m_rhi->getVulkanSwapchain(m_swapchainHandle);
-        const VkExtent2D swapchainExtent      = swapchain->getExtent();
-        const VkImage swapchainImage          = swapchain->getImage(imageIndex);
-        const VkImageView swapchainImageView  = swapchain->getImageView(imageIndex);
-        const VkImageView depthImageView      = m_device->getVkImageView(m_depthTextureHandles[frameIndex]);
-
-        // Resolve async scene pipelines (blocking only once if still compiling)
-        if (m_resolvedGraphicsPipeline == VK_NULL_HANDLE && m_pipelineManager && m_graphicsPipelineHandle.isValid())
-        {
-            m_resolvedGraphicsPipeline = m_pipelineManager->tryGetPipeline(m_graphicsPipelineHandle);
-            if (m_resolvedGraphicsPipeline == VK_NULL_HANDLE)
-            {
-                if (const auto resolved = m_pipelineManager->resolvePipeline(m_graphicsPipelineHandle); resolved.has_value())
-                {
-                    m_resolvedGraphicsPipeline = resolved.value();
-                }
-            }
-        }
-
-        if (m_resolvedSkyPipeline == VK_NULL_HANDLE && m_pipelineManager && m_skyPipelineHandle.isValid())
-        {
-            m_resolvedSkyPipeline = m_pipelineManager->tryGetPipeline(m_skyPipelineHandle);
-            if (m_resolvedSkyPipeline == VK_NULL_HANDLE)
-            {
-                if (const auto resolved = m_pipelineManager->resolvePipeline(m_skyPipelineHandle); resolved.has_value())
-                {
-                    m_resolvedSkyPipeline = resolved.value();
-                }
-            }
-        }
-
-        m_gpuCullingPass.setDistanceCulling(m_settings.enableDistanceCulling, m_settings.maxDrawDistance);
-
-        const glm::mat4 projOriginal = glm::perspective(glm::radians(45.0f),
-                                                        static_cast<float>(swapchainExtent.width) / static_cast<float>(swapchainExtent.height),
-                                                        0.1f, 100.0f);
-
-        glm::mat4 proj = projOriginal;
-        proj[1][1] *= -1.0f;
-
-        const glm::mat4 vpOriginal = projOriginal * viewMatrix;
-        const Frustum frustum(vpOriginal);
-        const glm::vec3 cameraPos = glm::vec3(glm::inverse(viewMatrix)[3]);
-
-        const glm::mat4 vp    = proj * viewMatrix;
-        const glm::mat4 model = glm::scale(glm::mat4(1.0f), glm::vec3(0.05f));
-        const glm::mat4 mvp   = vp * model;
-
-        const AtmosphereParams atmosphere = computeAtmosphereParams(m_settings);
-
-        cmdList->begin();
-
-        vkCmdResetQueryPool(vkCmd, m_queryPool, frameIndex * 2u, 2u);
-        vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, m_queryPool, frameIndex * 2u);
-
-        if (!m_fallbackGITransitioned && m_fallbackGITextureHandle.isValid())
-        {
-            const VkImage fallbackImage = m_device->getVkImage(m_fallbackGITextureHandle);
-            if (fallbackImage != VK_NULL_HANDLE)
-            {
-                const VkImageMemoryBarrier2 barrier{
-                    .sType               = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                    .srcStageMask        = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                    .srcAccessMask       = VK_ACCESS_2_NONE,
-                    .dstStageMask        = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    .dstAccessMask       = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                    .oldLayout           = VK_IMAGE_LAYOUT_UNDEFINED,
-                    .newLayout           = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                    .image               = fallbackImage,
-                    .subresourceRange    = {
-                        .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
-                        .baseMipLevel   = 0u,
-                        .levelCount     = 1u,
-                        .baseArrayLayer = 0u,
-                        .layerCount     = 1u,
-                    },
-                };
-                const VkDependencyInfo depInfo{
-                    .sType                   = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-                    .imageMemoryBarrierCount = 1u,
-                    .pImageMemoryBarriers    = &barrier,
-                };
-                vkCmdPipelineBarrier2(vkCmd, &depInfo);
-                m_fallbackGITransitioned = true;
-            }
-        }
-
-        m_renderGraph->reset(frameIndex);
-
-        const rhi::RGTextureHandle rgSwapchain = m_renderGraph->importTexture(
-            "SwapchainBackbuffer",
-            swapchainImage,
-            VK_IMAGE_ASPECT_COLOR_BIT,
-            rhi::ResourceState{
-                .stageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                .accessMask = VK_ACCESS_2_NONE,
-                .layout     = VK_IMAGE_LAYOUT_UNDEFINED,
-            },
-            rhi::ResourceState{
-                .stageMask  = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT,
-                .accessMask = VK_ACCESS_2_NONE,
-                .layout     = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-            },
-            swapchainImageView);
-
-        const rhi::RGTextureHandle rgDepth = m_renderGraph->importTexture(
-            "DepthBuffer",
-            m_depthTextureHandles[frameIndex],
-            rhi::ResourceState{
-                .stageMask  = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                .accessMask = VK_ACCESS_2_NONE,
-                .layout     = VK_IMAGE_LAYOUT_UNDEFINED,
-            });
-
-        const rhi::RGTextureHandle rgSceneHDR = m_renderGraph->createTransientTexture(
-            "SceneHDRColor",
-            rhi::TextureDesc{
-                .width      = swapchainExtent.width,
-                .height     = swapchainExtent.height,
-                .mipLevels  = 1u,
-                .format     = HDR_COLOR_FORMAT,
-                .usage      = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .debugName  = "SceneHDRColor",
-            });
-
-        const rhi::RGTextureHandle rgGIOutput = m_voxelGIPass.addPass(
-            *m_renderGraph,
-            frameIndex,
-            swapchainExtent,
-            viewMatrix,
-            proj,
-            atmosphere,
-            m_settings.enableRayTracingGI,
-            chunks);
-
-        if (m_sceneLightingMapped[frameIndex] != nullptr)
-        {
-            const SceneLightingUBO ubo{
-                .invViewProj     = glm::inverse(vp),
-                .cameraPos       = glm::vec4(cameraPos, m_settings.timeOfDay),
-                .sunDirection    = glm::vec4(atmosphere.sunDirection, m_settings.sunIntensity),
-                .lightDirection  = glm::vec4(atmosphere.lightDirection, atmosphere.lightIntensity),
-                .sunColor        = glm::vec4(atmosphere.lightColor, atmosphere.dayFactor),
-                .skyZenithColor  = glm::vec4(atmosphere.skyZenithColor, m_settings.ambientStrength),
-                .skyHorizonColor = glm::vec4(atmosphere.skyHorizonColor, atmosphere.twilightFactor),
-                .groundColor     = glm::vec4(atmosphere.groundColor, m_settings.fogStart),
-                .fogParams       = glm::vec4(atmosphere.fogColor, m_settings.fogDensity),
-                .giParams        = glm::vec4(
-                    1.0f / static_cast<float>(swapchainExtent.width),
-                    1.0f / static_cast<float>(swapchainExtent.height),
-                    (rgGIOutput != rhi::INVALID_RG_HANDLE) ? 1.0f : 0.0f,
-                    m_settings.giBlendFactor),
-            };
-            std::memcpy(m_sceneLightingMapped[frameIndex], &ubo, sizeof(SceneLightingUBO));
-        }
-
-        const GpuCullingPass::FrameOutput cullOutput = m_gpuCullingPass.prepareAndAddPasses(
-            *m_renderGraph,
-            frameIndex,
-            frustum,
-            cameraPos,
-            chunks);
-
-        // Pass 1: HDR Sky + Voxel Geometry into RenderGraph transient HDR texture
-        rhi::RGPass& sceneHDRPass = m_renderGraph->addPass("SceneHDRPass")
-                                        .writeTexture(rgSceneHDR,
-                                                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                                                      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                                                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-                                        .writeTexture(rgDepth,
-                                                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                                                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                                                      VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-
-        if (cullOutput.dispatchGpuCulling)
-        {
-            sceneHDRPass
-                .readBuffer(cullOutput.rgIndirectOut, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT)
-                .readBuffer(cullOutput.rgDrawCount, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-        }
-
-        if (rgGIOutput != rhi::INVALID_RG_HANDLE)
-        {
-            sceneHDRPass.readTexture(rgGIOutput,
-                                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
-
-        const GraphicsPushConstants pushConstants{
-            .mvp   = mvp,
-            .model = model,
+        constexpr VkQueryPoolCreateInfo queryPoolInfo{
+            .sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+            .queryType  = VK_QUERY_TYPE_TIMESTAMP,
+            .queryCount = MAX_FRAMES_IN_FLIGHT * 2u,
         };
 
-        sceneHDRPass.setExecute([this, frameIndex, swapchainExtent, rgSceneHDR, depthImageView, pushConstants, cullOutput](rhi::VulkanCommandList& cmd)
-                                {
-                                    const VkImageView hdrImageView = m_renderGraph->getVkImageView(rgSceneHDR);
-                                    if (hdrImageView == VK_NULL_HANDLE)
-                                    {
-                                        return;
-                                    }
-
-                                    const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
-
-                                    const VkRenderingAttachmentInfo colorAttachmentInfo{
-                                        .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                        .imageView   = hdrImageView,
-                                        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                        .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                        .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
-                                        .clearValue  = {
-                                            .color = {{0.0f, 0.0f, 0.0f, 1.0f}},
-                                        },
-                                    };
-
-                                    const VkRenderingAttachmentInfo depthAttachmentInfo{
-                                        .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                        .imageView   = depthImageView,
-                                        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                        .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                        .storeOp     = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-                                        .clearValue  = {
-                                            .depthStencil = {.depth = 1.0f, .stencil = 0u},
-                                        },
-                                    };
-
-                                    const VkRenderingInfo renderingInfo{
-                                        .sType      = VK_STRUCTURE_TYPE_RENDERING_INFO,
-                                        .renderArea = {
-                                            .offset = {.x = 0, .y = 0},
-                                            .extent = swapchainExtent,
-                                        },
-                                        .layerCount           = 1u,
-                                        .colorAttachmentCount = 1u,
-                                        .pColorAttachments    = &colorAttachmentInfo,
-                                        .pDepthAttachment     = &depthAttachmentInfo,
-                                    };
-
-                                    cmd.beginRendering(renderingInfo);
-
-                                    cmd.setViewport(0.0f, 0.0f,
-                                                    static_cast<float>(swapchainExtent.width),
-                                                    static_cast<float>(swapchainExtent.height),
-                                                    0.0f, 1.0f);
-                                    cmd.setScissor(0, 0, swapchainExtent.width, swapchainExtent.height);
-
-                                    if (m_graphicsDescriptorSets[frameIndex] != VK_NULL_HANDLE)
-                                    {
-                                        vkCmdBindDescriptorSets(nativeCmd,
-                                                                VK_PIPELINE_BIND_POINT_GRAPHICS,
-                                                                m_graphicsPipelineLayout,
-                                                                0u,
-                                                                1u,
-                                                                &m_graphicsDescriptorSets[frameIndex],
-                                                                0u,
-                                                                nullptr);
-                                    }
-
-                                    // 1. Procedural HDR Sky
-                                    if (m_resolvedSkyPipeline != VK_NULL_HANDLE)
-                                    {
-                                        vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedSkyPipeline);
-                                        cmd.draw(3u, 1u, 0u, 0u);
-                                    }
-
-                                    // 2. Voxel World Geometry
-                                    if (m_resolvedGraphicsPipeline != VK_NULL_HANDLE && cullOutput.drawCmdCount > 0u)
-                                    {
-                                        vkCmdBindPipeline(nativeCmd, VK_PIPELINE_BIND_POINT_GRAPHICS, m_resolvedGraphicsPipeline);
-
-                                        cmd.pushConstants(m_graphicsPipelineLayout,
-                                                          VK_SHADER_STAGE_VERTEX_BIT,
-                                                          0u,
-                                                          sizeof(GraphicsPushConstants),
-                                                          &pushConstants);
-
-                                        const std::array vertexBuffers            = {m_megaVertexBuffer->getBuffer()};
-                                        const std::array<VkDeviceSize, 1> offsets = {0u};
-                                        vkCmdBindVertexBuffers(nativeCmd, 0u, 1u, vertexBuffers.data(), offsets.data());
-                                        vkCmdBindIndexBuffer(nativeCmd, m_megaIndexBuffer->getBuffer(), 0u, VK_INDEX_TYPE_UINT32);
-
-                                        m_gpuCullingPass.recordDraw(cmd, frameIndex, cullOutput);
-                                    }
-
-                                    cmd.endRendering(); });
-
-        // Pass 2: HDR Bloom + ACES Filmic Tone Mapping + ImGui onto SDR Swapchain
-        m_renderGraph->addPass("HDRPostProcessAndImGui")
-            .setSideEffect(true)
-            .readTexture(rgSceneHDR,
-                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
-            .writeTexture(rgSwapchain,
-                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
-            .setExecute([this, frameIndex, swapchainExtent, swapchainImageView, rgSceneHDR](rhi::VulkanCommandList& cmd)
-                        {
-                            const VkCommandBuffer nativeCmd = cmd.getVkCommandBuffer();
-                            const VkImageView hdrImageView  = m_renderGraph->getVkImageView(rgSceneHDR);
-
-                            const VkRenderingAttachmentInfo colorAttachmentInfo{
-                                .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-                                .imageView   = swapchainImageView,
-                                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                .loadOp      = VK_ATTACHMENT_LOAD_OP_CLEAR,
-                                .storeOp     = VK_ATTACHMENT_STORE_OP_STORE,
-                                .clearValue  = {
-                                    .color = {{0.0f, 0.0f, 0.0f, 1.0f}},
-                                },
-                            };
-
-                            const VkRenderingInfo renderingInfo{
-                                .sType      = VK_STRUCTURE_TYPE_RENDERING_INFO,
-                                .renderArea = {
-                                    .offset = {.x = 0, .y = 0},
-                                    .extent = swapchainExtent,
-                                },
-                                .layerCount           = 1u,
-                                .colorAttachmentCount = 1u,
-                                .pColorAttachments    = &colorAttachmentInfo,
-                                .pDepthAttachment     = nullptr,
-                            };
-
-                            cmd.beginRendering(renderingInfo);
-
-                            m_postProcessPass.record(cmd, frameIndex, hdrImageView, swapchainExtent, m_settings);
-                            m_imguiLayer.render(nativeCmd);
-
-                            cmd.endRendering(); });
-
-        if (const auto compileRes = m_renderGraph->compile(); !compileRes.has_value())
+        if (vkCreateQueryPool(getDevice(), &queryPoolInfo, nullptr, &m_queryPool) != VK_SUCCESS)
         {
-            throw std::runtime_error("Failed to compile RenderGraph!");
+            throw std::runtime_error("Failed to create query pool!");
         }
 
-        m_renderGraph->execute(*vkCmdList);
+        m_timestampPeriod = m_device->getDeviceLimits().timestampPeriod;
+    }
 
-        m_gpuCullingPass.recordReadbackCopy(cmdList, frameIndex, cullOutput);
-
-        vkCmdWriteTimestamp(vkCmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_queryPool, frameIndex * 2u + 1u);
-
-        cmdList->end();
+    VkFormat Renderer::findDepthFormat() const
+    {
+        return findSupportedFormat(
+            {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT},
+            VK_IMAGE_TILING_OPTIMAL,
+            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
     }
 
     VkFormat Renderer::findSupportedFormat(const std::vector<VkFormat>& candidates,
@@ -1125,13 +1133,5 @@ namespace voxl
             }
         }
         throw std::runtime_error("Failed to find supported format!");
-    }
-
-    VkFormat Renderer::findDepthFormat() const
-    {
-        return findSupportedFormat(
-            {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT},
-            VK_IMAGE_TILING_OPTIMAL,
-            VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT);
     }
 } // namespace voxl

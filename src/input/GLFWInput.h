@@ -10,11 +10,12 @@ namespace voxl
     public:
         explicit GLFWInput(GLFWwindow* window);
 
-    private:
+    protected:
         [[nodiscard]] bool isKeyPressedImpl(KeyCode keyCode) const override;
         [[nodiscard]] bool isMouseButtonPressedImpl(MouseCode mouseCode) const override;
         [[nodiscard]] glm::vec2 getMousePositionImpl() const override;
 
+    private:
         GLFWwindow* m_window;
     };
 } // namespace voxl

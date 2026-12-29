@@ -7,7 +7,7 @@ namespace voxl
     {
     public:
         /**
-         * Inicjalizuje punkty czasowe startu oraz ostatniej klatki
+         * Initializes the start and last-frame timestamps.
          */
         static void init()
         {
@@ -16,7 +16,7 @@ namespace voxl
         }
 
         /**
-         * Aktualizuje deltaTime oraz całkowity czas działania silnika
+         * Updates deltaTime and total engine uptime.
          */
         static void tick()
         {

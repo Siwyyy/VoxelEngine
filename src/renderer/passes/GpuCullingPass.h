@@ -7,11 +7,9 @@
 #include <glm/glm.hpp>
 #include <vulkan/vulkan.h>
 
-#include "GPUCullingTypes.h"
 #include "renderer/RHI/AsyncPipelineManager.h"
 #include "renderer/RHI/RenderGraph.h"
 #include "renderer/RHI/ResourceHandle.h"
-#include "renderer/RHI/Vulkan/VulkanBindless.h"
 #include "renderer/RHI/Vulkan/VulkanDevice.h"
 
 namespace voxl

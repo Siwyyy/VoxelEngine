@@ -198,7 +198,7 @@ namespace voxl
                               const int32_t priority = chunk->isHighPriorityMesh() ? 0 : 50;
                               chunk->setHighPriorityMesh(false);
                               m_threadPool->enqueueWithPriority(priority,
-                                                              [chunk]()
+                                                                [chunk]()
                                                                 {
                                                                     chunk->buildMesh();
                                                                 });
@@ -208,8 +208,6 @@ namespace voxl
 
                           return false;
                       });
-
-
     }
 
     void ChunkManager::collectGarbage()

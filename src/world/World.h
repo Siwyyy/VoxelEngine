@@ -33,25 +33,24 @@ namespace voxl
 
         void saveWorld();
         void loadWorld();
-
         void changeWorld(const std::string& newPath);
+        void saveAllChunks() const;
+
+        void setBlockAt(int32_t x, int32_t y, int32_t z, Block block);
+        [[nodiscard]] Block getBlockAt(int32_t x, int32_t y, int32_t z) const;
+
         [[nodiscard]] const std::string& getWorldPath() const { return m_worldPath; }
 
         void setRenderDistance(int32_t distance) { m_renderDistance = distance; }
         [[nodiscard]] int32_t getRenderDistance() const { return m_renderDistance; }
 
-        void setBlockAt(int32_t x, int32_t y, int32_t z, Block block);
-        [[nodiscard]] Block getBlockAt(int32_t x, int32_t y, int32_t z) const;
-
-        void saveAllChunks() const;
-        [[nodiscard]] const std::vector<Chunk*>& getActiveChunks() const { return m_chunkManager.getActiveChunks(); }
-
-        [[nodiscard]] size_t getQueuedChunksCount() const { return m_chunkManager.getQueuedChunksCount(); }
-        [[nodiscard]] size_t getChunksToDeleteCount() const { return m_chunkManager.getChunksToDeleteCount(); }
-
         void setMemoryLimitGB(float limit) { m_memoryLimitGB = limit; }
         [[nodiscard]] float getMemoryLimitGB() const { return m_memoryLimitGB; }
         [[nodiscard]] float getEstimatedMemoryUsageGB() const { return m_chunkManager.getEstimatedMemoryUsageGB(); }
+
+        [[nodiscard]] const std::vector<Chunk*>& getActiveChunks() const { return m_chunkManager.getActiveChunks(); }
+        [[nodiscard]] size_t getQueuedChunksCount() const { return m_chunkManager.getQueuedChunksCount(); }
+        [[nodiscard]] size_t getChunksToDeleteCount() const { return m_chunkManager.getChunksToDeleteCount(); }
 
     private:
         std::string m_worldPath  = "saves/world1/";

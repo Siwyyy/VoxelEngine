@@ -53,16 +53,6 @@ namespace voxl
         m_initialized = true;
     }
 
-    void ImGuiLayer::render(VkCommandBuffer commandBuffer) const
-    {
-        if (!m_initialized)
-        {
-            return;
-        }
-
-        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
-    }
-
     void ImGuiLayer::cleanup()
     {
         if (!m_initialized)
@@ -74,5 +64,15 @@ namespace voxl
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();
         m_initialized = false;
+    }
+
+    void ImGuiLayer::render(VkCommandBuffer commandBuffer) const
+    {
+        if (!m_initialized)
+        {
+            return;
+        }
+
+        ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
     }
 } // namespace voxl

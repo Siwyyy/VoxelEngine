@@ -1,5 +1,6 @@
 #pragma once
 #include <condition_variable>
+#include <cstdint>
 #include <functional>
 #include <future>
 #include <mutex>
@@ -7,7 +8,6 @@
 #include <thread>
 #include <tuple>
 #include <vector>
-#include <cstdint>
 
 namespace voxl
 {
@@ -104,8 +104,8 @@ namespace voxl
             bool operator<(const TaskWrapper& other) const
             {
                 if (priority != other.priority)
-                    return priority > other.priority; // 0 to najwyższy priorytet (min-heap)
-                return ticket > other.ticket;         // Mniejszy bilet (starsze zadanie) ma wyższy priorytet
+                    return priority > other.priority; // 0 is the highest priority (min-heap)
+                return ticket > other.ticket;         // Lower ticket (older task) has higher priority
             }
         };
 

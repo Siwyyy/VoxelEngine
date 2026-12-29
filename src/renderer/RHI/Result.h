@@ -5,16 +5,13 @@
 #include <expected>
 #include <utility>
 
-namespace voxl
+namespace voxl::rhi
 {
-    namespace rhi
-    {
 
-        template <typename T, typename E = RHIError>
-        using Result = std::expected<T, E>;
+    template <typename T, typename E = RHIError>
+    using Result = std::expected<T, E>;
 
-    } // namespace rhi
-} // namespace voxl
+} // namespace voxl::rhi
 
 #define RHI_CONCAT_IMPL(x, y) x##y
 #define RHI_CONCAT(x, y) RHI_CONCAT_IMPL(x, y)
@@ -37,4 +34,4 @@ namespace voxl
         return std::unexpected(                       \
             RHI_CONCAT(_rhi_res_, __LINE__).error()); \
     }                                                 \
-    decl = std::move(RHI_CONCAT(_rhi_res_, __LINE__).value())
+    decl = std::move(RHI_CONCAT(_rhi_res_, __LINE__).value()) // NOLINT(bugprone-macro-parentheses)

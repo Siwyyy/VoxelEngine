@@ -1,9 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cmath>
 #include <format>
 #include <functional>
 #include <string>
@@ -38,8 +38,7 @@ namespace voxl
             return ChunkCoord{
                 .x = x + other.x,
                 .y = y + other.y,
-                .z = z + other.z
-            };
+                .z = z + other.z};
         }
     };
 
@@ -75,15 +74,14 @@ namespace voxl
             {.offset = {.x = 0, .y = 1, .z = 0}, .thisSide = 3, .oppositeSide = 2},
             {.offset = {.x = 0, .y = 0, .z = -1}, .thisSide = 4, .oppositeSide = 5},
             {.offset = {.x = 0, .y = 0, .z = 1}, .thisSide = 5, .oppositeSide = 4},
-        }
-    };
+        }};
 
     /**
      * @brief Performs integer floor division toward negative infinity.
      */
     [[nodiscard]] constexpr int32_t floorDiv(const int32_t value, const int32_t divisor) noexcept
     {
-        const int32_t quotient = value / divisor;
+        const int32_t quotient  = value / divisor;
         const int32_t remainder = value % divisor;
         if (remainder != 0 && ((remainder < 0) != (divisor < 0)))
         {
@@ -199,13 +197,13 @@ namespace voxl
                                                 const ChunkCoord& center,
                                                 const int32_t renderDistance) noexcept
     {
-        const int64_t dx = static_cast<int64_t>(coord.x) - center.x;
-        const int64_t dy = static_cast<int64_t>(coord.y) - center.y;
-        const int64_t dz = static_cast<int64_t>(coord.z) - center.z;
+        const int64_t dx     = static_cast<int64_t>(coord.x) - center.x;
+        const int64_t dy     = static_cast<int64_t>(coord.y) - center.y;
+        const int64_t dz     = static_cast<int64_t>(coord.z) - center.z;
         const int64_t radius = static_cast<int64_t>(renderDistance) + CHUNK_LOAD_RADIUS_PADDING;
-        const int64_t r2 = radius * radius;
-        const bool inCylX = (dy * dy + dz * dz) <= r2;
-        const bool inCylZ = (dx * dx + dy * dy) <= r2;
+        const int64_t r2     = radius * radius;
+        const bool inCylX    = (dy * dy + dz * dz) <= r2;
+        const bool inCylZ    = (dx * dx + dy * dy) <= r2;
         return inCylX && inCylZ;
     }
 } // namespace voxl
