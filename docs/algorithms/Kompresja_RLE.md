@@ -1,112 +1,127 @@
 # Kompresja RLE (Run-Length Encoding)
 
-W celu zminimalizowania rozmiaru zajmowanego przez zapisane światy na dysku oraz przyspieszenia operacji wejścia-wyjścia (I/O), silnik [[api/VoxelEngine|VoxelEngine]] stosuje prosty i wydajny algorytm kompresji [[algorithms/Kompresja_RLE|RLE (Run-Length Encoding)]] do plików zapisów [[api/Chunk|chunków]] (`saves/world1/chunk_x_y_z.bin`).
+W celu zminimalizowania rozmiaru zapisanych światów na dysku oraz przyspieszenia operacji wejścia-wyjścia (I/O) podczas streamowania terenu, silnik [[api/VoxelEngine|VoxelEngine]] stosuje bezstratną kompresję **RLE (Run-Length Encoding)** dla binarnych plików [[api/Chunk|chunków]] (np. `saves/world1/chunk_x_y_z.bin`, ścieżka budowana przez `makeChunkFilePath()` w [[api/WorldTypes|WorldTypes]]).
 
-Implementacja tego algorytmu znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodach [[api/Chunk|Chunk]]::save() oraz [[api/Chunk|Chunk]]::load().
+Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodach [[api/Chunk|Chunk]]::save() oraz [[api/Chunk|Chunk]]::load().
 
 ---
 
-## 💡 Zasada działania i Format Pliku
+## 💡 Zasada Działania i Format Pliku
 
-W świecie voxelowym bloki o tym samym typie często występują w dużych, zwartych grupach. Na przykład:
-* Nad powierzchnią ziemi znajduje się ogromna, nieprzerwana przestrzeń powietrza (`BlockType::Air`).
-* Głęboko pod ziemią znajdują się duże złoża litego kamienia (`BlockType::Stone`).
+W świecie wokselowym bloki tego samego typu występują w długich, ciągłych seriach:
+* Ponad powierzchnią terenu dominują rozległe połacie powietrza (`BlockType::Air`).
+* Pod powierzchnią przeważa lity kamień (`BlockType::Stone`).
 
-Algorytm **RLE** polega na zastąpieniu sekwencji powtarzających się takich samych danych jedną parą: **[Wartość][LiczbaWystąpień]**.
+Algorytm **RLE** zastępuje każdą nieprzerwaną sekwencję identycznych typów bloków jedną parą binarną: **[BlockType][count]**.
 
-### Format binarny pojedynczej serii:
-1. **Typ bloku (`BlockType`)** — 1 bajt (enum klasy `uint8_t`).
+### Format binarny pojedynczej serii (5 bajtów):
+1. **Typ bloku (`BlockType`)** — 1 bajt (`enum class BlockType : uint8_t`).
 2. **Licznik serii (`count`)** — 4 bajty (`uint32_t`).
 
-Każda zapisana seria danych zajmuje zatem dokładnie **5 bajtów** w pliku binarnym.
-
 ---
 
-## 💾 1. Zapis [[api/Chunk|Chunku]] ([[api/Chunk|Chunk]]::save)
+## 💾 1. Zapis Chunku (`Chunk::save`)
 
-Podczas zapisu do pliku, pętla przemieszcza się trójwymiarowo po całej tablicy `m_blocks`:
-
-```cpp
-BlockType currentType = m_blocks[0][0][0];
-uint32_t count        = 0;
-
-for (const auto& slice: m_blocks) {
-    for (const auto& row: slice) {
-        for (const auto& block: row) {
-            if (block == currentType) {
-                count++;
-            } else {
-                out.write(reinterpret_cast<const char*>(&currentType), sizeof(BlockType));
-                out.write(reinterpret_cast<const char*>(&count), sizeof(uint32_t));
-                currentType = block;
-                count       = 1;
-            }
-        }
-    }
-}
-out.write(reinterpret_cast<const char*>(&currentType), sizeof(BlockType));
-out.write(reinterpret_cast<const char*>(&count), sizeof(uint32_t));
-```
-
-* Jeśli blok jest taki sam jak poprzedni, zwiększany jest licznik `count`.
-* Gdy typ bloku się zmienia, aktualna para `(currentType, count)` zostaje natychmiast zapisana do strumienia `std::ofstream`, a licznik zostaje zresetowany do $1$ dla nowego typu.
-
----
-
-## 📂 2. Odczyt [[api/Chunk|Chunku]] ([[api/Chunk|Chunk]]::load)
-
-Deserializacja (odczyt) polega na rekonstrukcji oryginalnej tablicy voxelowej z zakodowanych serii:
+Zapis jest zabezpieczony flagą brudności zapisu `!m_isSaveDirty` — niemodyfikowane chunki wczytane z dysku są natychmiast pomijane bez generowania zbędnych operacji I/O. Gdy zapis jest wymagany, pętla iteruje liniowo po jednowymiarowej, płaskiej tablicy `std::array<Block, CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE> m_blocks`:
 
 ```cpp
-int x = 0, y = 0, z = 0;
-while (in && x < CHUNK_SIZE)
+bool Chunk::save(const std::string& filepath)
 {
-    BlockType type;
-    uint32_t count;
-    in.read(reinterpret_cast<char*>(&type), sizeof(BlockType));
-    if (in.eof()) break;
-    in.read(reinterpret_cast<char*>(&count), sizeof(uint32_t));
+    if (!m_isSaveDirty)
+        return true;
+    m_isSaveDirty = false;
 
-    for (uint32_t i = 0; i < count; ++i)
+    std::ofstream out(filepath, std::ios::binary);
+    if (!out)
+        return false;
+
+    BlockType currentType = m_blocks[0].type;
+    uint32_t count        = 0;
+
+    for (const auto& block : m_blocks)
     {
-        m_blocks[x][y][z] = type;
-        z++;
-        if (z >= CHUNK_SIZE)
+        if (block.type == currentType)
         {
-            z = 0;
-            y++;
-            if (y >= CHUNK_SIZE)
-            {
-                y = 0;
-                x++;
-                if (x >= CHUNK_SIZE) break;
-            }
+            count++;
+        }
+        else
+        {
+            out.write(reinterpret_cast<const char*>(&currentType), sizeof(BlockType));
+            out.write(reinterpret_cast<const char*>(&count), sizeof(uint32_t));
+            currentType = block.type;
+            count       = 1;
         }
     }
+    out.write(reinterpret_cast<const char*>(&currentType), sizeof(BlockType));
+    out.write(reinterpret_cast<const char*>(&count), sizeof(uint32_t));
+
+    m_isDirty = false;
+    return true;
 }
 ```
 
-Dla każdej wczytanej pary z pliku, pętla wewnętrzna przypisuje wczytany typ bloku do kolejnych komórek trójwymiarowej tablicy `m_blocks`, odpowiednio inkrementując indeksy `x`, `y`, `z`.
+---
+
+## 📂 2. Odczyt Chunku (`Chunk::load`)
+
+Deserializacja odtwarza liniowo płaską tablicę `m_blocks` z kolejnych 5-bajtowych par, z ochroną przed wyjściem poza rozmiar `m_blocks.size()` ($32\ 768$):
+
+```cpp
+bool Chunk::load(const std::string& filepath)
+{
+    std::ifstream in(filepath, std::ios::binary);
+    if (!in)
+        return false;
+
+    size_t index = 0;
+    while (in && index < m_blocks.size())
+    {
+        BlockType type;
+        uint32_t count;
+        in.read(reinterpret_cast<char*>(&type), sizeof(BlockType));
+        if (in.eof())
+            break;
+        in.read(reinterpret_cast<char*>(&count), sizeof(uint32_t));
+
+        for (uint32_t i = 0; i < count && index < m_blocks.size(); ++i)
+        {
+            m_blocks[index++] = type;
+        }
+    }
+    m_isDirty = false;
+    return true;
+}
+```
+
+> [!NOTE]
+> Ponieważ `Chunk::load()` nie ustawia `m_isSaveDirty = true`, wczytany z dysku chunk, którego gracz nie zmodyfikował, nie zostanie niepotrzebnie zapisany ponownie przy wyładowaniu z pamięci.
 
 ---
 
-## 📈 Analiza Zysku Pamięciowego
+## 📈 Analiza Zysku Pamięciowego (`32×32×32`)
 
-Pojedynczy [[api/Chunk|chunk]] w pamięci RAM przechowuje:
-$$64 \times 64 \times 64 = 262\ 144 \text{ voxelów}$$
+Pojedynczy [[api/Chunk|chunk]] przechowuje:
+$$32 \times 32 \times 32 = 32\ 768 \text{ wokseli}$$
 
-Bez kompresji (zapisując surowy typ bloku jako 1 bajt):
-$$\text{Rozmiar surowy} = 262\ 144 \text{ B} = 256 \text{ KB}$$
+Przy rozmiarze `sizeof(Block) == 1 B`, surowy rozmiar danych blokowych wynosi dokładnie:
+$$\text{Rozmiar surowy} = 32\ 768 \text{ B} = 32 \text{ KB}$$
 
 Dzięki kompresji RLE:
-* **[[api/Chunk|Chunk]] w powietrzu** (same bloki `Air`):
-  * Zapisywany jako jedna para: `[Air][262144]`.
-  * Rozmiar pliku: **5 bajtów** (kompresja o **99.998%**).
-* **[[api/Chunk|Chunk]] w głębi ziemi** (same bloki `Stone`):
-  * Zapisywany jako jedna para: `[Stone][262144]`.
-  * Rozmiar pliku: **5 bajtów** (kompresja o **99.998%**).
-* **[[api/Chunk|Chunk]] na powierzchni** (mieszany: powietrze, trawa, ziemia, kamień):
-  * W zależności od ukształtowania terenu generuje od kilkunastu do kilkuset serii.
-  * Rozmiar pliku: zazwyczaj **1 KB - 5 KB** (kompresja o **98% - 99%**).
+* **Chunk całkowicie w powietrzu** (same bloki `BlockType::Air`):
+  * Zapisywany jako jedna para: `[Air][32768]`.
+  * Rozmiar pliku: **5 bajtów** (redukcja o **99,985%**).
+* **Chunk w głębi ziemi** (same bloki `BlockType::Stone`):
+  * Zapisywany jako jedna para: `[Stone][32768]`.
+  * Rozmiar pliku: **5 bajtów** (redukcja o **99,985%**).
+* **Chunk powierzchniowy** (mieszany: powietrze, trawa, ziemia, kamień):
+  * Zazwyczaj kilkadziesiąt do kilkuset serii, czyli ok. **0,5 KB – 3 KB** (redukcja o **90% – 98%**).
 
-Mniejszy rozmiar zapisu bezpośrednio odciąża dysk twardy podczas dynamicznego ładowania terenu w locie, eliminując mikroprzycięcia (stuttering) gry.
+Niewielki rozmiar plików minimalizuje obciążenie dysku w asynchronicznych zadaniach wyładowywania i ładowania realizowanych przez [[api/ChunkManager|ChunkManager]].
+
+---
+
+## 🔗 Powiązane Dokumenty
+
+* [[api/Chunk|Chunk]] — dokumentacja metod `save()` i `load()`.
+* [[api/WorldTypes|WorldTypes]] — funkcja `makeChunkFilePath()` generująca nazwy plików `.bin`.
+* [[03_System_Swiata_i_Chunki|System Świata i Chunki]] — cykl życia chunków i ich zapisywanie.

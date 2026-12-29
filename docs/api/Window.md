@@ -1,6 +1,6 @@
 # Klasa Window
 
-Klasa **`Window`** to lekka klasa opakowująca bibliotekę GLFW. Odpowiada za utworzenie okna aplikacji, zarządzanie kontekstem systemu operacyjnego, przetwarzanie zdarzeń systemowych oraz integrację z API Vulkan.
+Klasa **`voxl::Window`** to lekkie opakowanie RAII wokół biblioteki GLFW. Odpowiada za inicjalizację GLFW, utworzenie okna bez kontekstu OpenGL (pod API Vulkan), przetwarzanie zdarzeń systemowych, przełączanie trybu kursora oraz poprawne zwolnienie zasobów w destruktorze.
 
 Definicja klasy znajduje się w pliku [Window.h](../../src/core/Window.h), a jej implementacja w [Window.cpp](../../src/core/Window.cpp).
 
@@ -17,16 +17,18 @@ namespace voxl
     class Window
     {
     public:
-        Window(uint32_t width, uint32_t height, const std::string& title);
+        Window(uint32_t width, uint32_t height, std::string title);
         ~Window();
 
         Window(const Window&)            = delete;
         Window& operator=(const Window&) = delete;
 
         [[nodiscard]] bool shouldClose() const;
-        void pollEvents();
+        static void pollEvents() { glfwPollEvents(); }
 
         [[nodiscard]] GLFWwindow* getGLFWwindow() const { return m_window; }
+
+        void enableCursor(bool enable) const;
 
     private:
         void initWindow();
@@ -34,7 +36,7 @@ namespace voxl
         uint32_t m_width;
         uint32_t m_height;
         std::string m_title;
-        GLFWwindow* m_window;
+        GLFWwindow* m_window{nullptr};
     };
 }
 ```
@@ -43,38 +45,43 @@ namespace voxl
 
 ## 🔑 Kluczowe Metody i Ich Rola
 
-### 1. `Window(uint32_t width, uint32_t height, const std::string& title)`
-Konstruktor klasy. Przypisuje wymiary, tytuł okna oraz wywołuje wewnętrzną metodę inicjalizującą GLFW: `initWindow()`.
+### 1. `Window(uint32_t width, uint32_t height, std::string title)`
+Konstruktor przyjmuje wymiary okna oraz tytuł przez wartość (`std::move(title)`), a następnie wywołuje `initWindow()`. Kopiowanie klasy jest jawnie usunięte (`= delete`), ponieważ klasa zarządza unikalnym uchwytem `GLFWwindow*`.
 
 ### 2. `void initWindow()`
-Inicjalizuje bibliotekę GLFW. Ponieważ aplikacja korzysta z API Vulkan (a nie z domyślnego OpenGL), przed utworzeniem okna wywoływane jest polecenie wyłączające kontekst OpenGL:
+Inicjalizuje GLFW i tworzy okno skonfigurowane pod Vulkan:
 ```cpp
-glfwInit();
-glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API); // Informacja dla GLFW o braku kontekstu OpenGL
-glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);  // Blokada zmiany rozmiaru okna
+if (!glfwInit())
+{
+    throw std::runtime_error("Failed to initialize GLFW!");
+}
+
+glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+
+m_window = glfwCreateWindow(static_cast<int>(m_width), static_cast<int>(m_height), m_title.c_str(), nullptr, nullptr);
 ```
-Następnie tworzy okno za pomocą `glfwCreateWindow` i zapisuje wskaźnik do niego w polu `m_window`.
+> [!NOTE]
+> Obecnie ustawiona jest wskazówka `GLFW_RESIZABLE = GLFW_FALSE`, więc użytkownik nie może ręcznie rozciągać okna, mimo że warstwa [[api/Renderer|Renderer]] oraz [[rhi/vulkan/02_Swapchain_i_WSI|VulkanSwapchain]] obsługują już `onResize()` (np. przy minimalizacji/przywracaniu okna). Włączenie interaktywnego resize jest ujęte w [[06_Roadmap|Roadmapie]].
 
 ### 3. `~Window()`
-Destruktor klasy. Odpowiada za poprawne zamknięcie okna i zwolnienie zasobów biblioteki GLFW:
-```cpp
-glfwDestroyWindow(m_window);
-glfwTerminate();
-```
+Niszczy okno (`glfwDestroyWindow(m_window)` jeśli uchwyt nie jest `nullptr`) i wywołuje `glfwTerminate()`.
 
 ### 4. `bool shouldClose() const`
-Zwraca informację, czy system operacyjny lub użytkownik zażądał zamknięcia okna (np. klikając przycisk X na pasku tytułowym). Opiera się na funkcji GLFW `glfwWindowShouldClose`.
+Zwraca wynik `glfwWindowShouldClose(m_window)`, informujący o żądaniu zamknięcia aplikacji.
 
-### 5. `void pollEvents()`
-Wywołuje przetwarzanie zdarzeń systemowych (takich jak ruchy myszką, kliknięcia, naciśnięcia klawiszy, zdarzenia systemowe okna) za pomocą:
-```cpp
-glfwPollEvents();
-```
+### 5. `static void pollEvents()`
+Statyczna metoda inline wywołująca `glfwPollEvents()`, przetwarzająca bieżącą kolejkę zdarzeń okna, klawiatury i myszy.
+
+### 6. `void enableCursor(bool enable) const`
+Przełącza tryb kursora myszy dla okna GLFW:
+- `enable == true` → `GLFW_CURSOR_NORMAL` (widoczny kursor do obsługi interfejsu ImGui),
+- `enable == false` → `GLFW_CURSOR_DISABLED` (ukryty i przechwycony kursor do rozglądania się kamerą).
 
 ---
 
 ## 🔗 Relacje z innymi klasami skarbca
 
-* **[[api/VoxelEngine|VoxelEngine]]** — klasa główna silnika tworzy instancję `Window` na początku swojego konstruktora i odpytuje metodę `pollEvents()` w każdej klatce pętli gry.
-* **[[api/Input|Input]]** — implementacja klasy `GLFWInput` przyjmuje surowy wskaźnik `GLFWwindow*` w celu monitorowania stanów klawiatury i myszy.
-* **[[api/VulkanContext|VulkanContext]]** — wskaźnik `GLFWwindow*` jest wymagany podczas tworzenia powierzchni renderowania `VkSurfaceKHR` oraz podczas inicjalizacji biblioteki ImGui.
+- **[[api/VoxelEngine|VoxelEngine]]** — tworzy instancję `Window` (`1600×900`), wywołuje `Window::pollEvents()` w pętli głównej i przełącza kursor metodą `enableCursor()`.
+- **[[api/Input|Input]]** — klasa `GLFWInput` przechowuje uchwyt `GLFWwindow*` do odpytywania stanu klawiatury i myszy.
+- **[[api/Renderer|Renderer]]** — pobiera `GLFWwindow*` przy inicjalizacji powierzchni WSI ([[rhi/vulkan/02_Swapchain_i_WSI|VulkanSwapchain]]) oraz [[api/ImGuiLayer|ImGuiLayer]].

@@ -1,282 +1,279 @@
 # 📝 Roadmap
 
-Oto lista potencjalnych funkcjonalności, ulepszeń i optymalizacji, które można zaimplementować w silniku **VoxelEngine** w ramach dalszego rozwoju.
+Powrót do: [[00_Home|Strona główna]] | Powiązane: [[02_Renderowanie_i_RHI|Renderowanie i RHI]], [[05_Optymalizacje_i_Wydajnosc|Optymalizacje i wydajność]], [[07_Koncepcja_Silnika_Hybrydowego|Koncepcja silnika hybrydowego]]
+
+> [!NOTE]
+> **Punkt wyjścia (aktualny stan kodu):** Silnik **VoxelEngine** działa w standardzie **C++23** na **Vulkan 1.3** z modularną warstwą `voxl::rhi`, grafem renderowania [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]] (aliasing zasobów tymczasowych + Sync2), asynchroniczną kompilacją potoków ([[rhi/04_Asynchroniczna_Kompilacja_Potokow|AsyncPipelineManager]]), sprzętowym cullingiem GPU ([[api/GpuCullingPass|GpuCullingPass]]), sprzętowym Ray Tracing Voxel GI ([[api/VoxelGIPass|VoxelGIPass]]), post-processingiem HDR + ACES ([[api/PostProcessPass|PostProcessPass]]) oraz mikrowokselowym światem `32×32×32` (`VOXEL_SIZE = 0.05 m`) zarządzanym przez [[api/ChunkManager|ChunkManager]].
 
 ---
 
-## 🎮 1. Fizyka i Poruszanie się
-Urealnienie zachowania gracza w świecie voxelowym.
-- [ ] **Grawitacja i spadanie**: Dodanie stałego przyspieszenia w dół działającego na gracza, gdy nie jest w trybie niszczenia/budowania.
-- [ ] **Kolizje z voxelami**: Wykrywanie kolizji typu AABB (pudełko kolizyjne gracza z blokami) uniemożliwiające przechodzenie przez ściany i ziemię.
-- [ ] **Chodzenie i skakanie**: Dodanie obsługi spacji do skoku, gdy gracz dotyka ziemi, oraz ograniczenie lotu kamery (klawisz przełączający tryb latania Spectator vs tryb chodzenia).
-- [ ] **Ślizganie i tarcie**: Różne zachowanie w zależności od podłoża (np. lód).
+## 🔧 1. Domknięcie RHI i Renderera
+
+Realne luki i usprawnienia warstwy renderującej zidentyfikowane w bieżącej implementacji `voxl::rhi` i [[api/Renderer|Renderer]].
+
+- [ ] **Podpięcie Global Bindless do potoków i shaderów** *(częściowo gotowe)*: [[rhi/vulkan/04_Komendy_i_Bindless|VulkanBindless]] działa i rejestruje bufory (`MegaBuffer`, bufory cullingu) oraz obrazy GI po stronie CPU, ale żaden `VkPipelineLayout` nie podpina jeszcze jego descriptor set layoutu (np. jako `set = 1`) i żaden shader nie używa `GL_EXT_nonuniform_qualifier`. Należy spiąć descriptor set bindless z potokami w [[api/Renderer|Renderer]] oraz usunąć pusty stub `bindGlobalDescriptorHeap()` bez argumentów z [VulkanCommandList.h](../src/renderer/RHI/Vulkan/VulkanCommandList.h).
+- [ ] **Two-Phase GPU Hi-Z Occlusion Culling** *(wysoki priorytet)*: Zamiast klasycznych zapytań occlusion queries — dodanie passa `HiZPyramidPass` jako **transient texture** w [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]] (co wykorzysta istniejący aliasing pamięci VRAM), rejestracja piramidy głębokości w [[rhi/vulkan/04_Komendy_i_Bindless|VulkanBindless]] (binding `1`: `SAMPLED_IMAGE_BINDING`) oraz rozszerzenie [culling.comp](../shaders/culling.comp) o test Hi-Z dla AABB chunków `32³`.
+- [ ] **Async Transfer Queue dla `MegaBuffer` (VRAM `DeviceLocal` + staging ring)**: Przeniesienie [[api/MegaBuffer|MegaBuffer]] z pamięci `CPU_TO_GPU` na dedykowaną pamięć `DeviceLocal` (`GPU_ONLY` VRAM) z kopiowaniem po kolejce `QueueType::Transfer` przy użyciu już istniejących narzędzi `VulkanQueueTransfer` i `VulkanStagingTransfer` ([[rhi/vulkan/03_Synchronizacja_i_Transfery|Synchronizacja i transfery]]). Eliminuje to narzut odczytów przez magistralę PCIe podczas rasteryzacji i trawersacji BLAS. W dalszym kroku opcjonalne uruchomienie **Async Compute** w `RenderGraph` dla [[api/VoxelGIPass|VoxelGIPass]] oraz generowania piramidy Hi-Z.
+- [ ] **Asynchroniczna kompilacja potoku Ray Tracing + rozwój Voxel GI**: Dodanie `compileRayTracingPipelineAsync()` do [[rhi/04_Asynchroniczna_Kompilacja_Potokow|AsyncPipelineManager]] (obecnie `VoxelGIPass::init()` kompiluje potok RT synchronicznie bez `VkPipelineCache`) oraz posprzątanie martwego kodu po proceduralnym wariancie AABB ([voxel_gi.rint](../shaders/voxel_gi.rint) i `buildBLAS(AABB)`). Opcjonalny kierunek rozwoju oświetlenia globalnego: filtr czasowo-przestrzenny **SVGF denoising** (z wektorami ruchu) lub **DDGI / 3D probe volume** dla wieloodbiciowego GI.
+- [ ] **Przezroczysta woda i materiały (Water / Snow)** *(częściowo gotowe)*: [shader.frag](../shaders/shader.frag) posiada już obsługę refleksów Fresnela i połysku dla heurystyk `isWater` i `isSnow`, a `BlockType::Water = 6` jest zdefiniowany w [Chunk.h](../src/world/Chunk.h), lecz generator terenu nie stawia jeszcze wody ani śniegu, a [[api/Renderer|Renderer]] nie posiada osobnego passa dla geometrii przezroczystej. Planowane rozwiązanie: osobny sub-bufor i przebieg `TransparentWaterPass` wewnątrz `SceneHDRPass` (odczyt bufora głębi bez zapisu `depthWriteEnable = VK_FALSE`, włączony alpha blending) oraz generacja poziomu wody i biomów śnieżnych.
+- [ ] **Włączenie interaktywnego resize okna (WSI)** *(prawie gotowe)*: `Renderer::onResize()` i `VulkanSwapchain::resize()` ([[rhi/vulkan/02_Swapchain_i_WSI|Swapchain i WSI]]) są już zaimplementowane — wystarczy zmienić `GLFW_RESIZABLE` z `GLFW_FALSE` na `GLFW_TRUE` w [Window.cpp](../src/core/Window.cpp) i podpiąć `glfwSetFramebufferSizeCallback` w [[api/Window|Window]].
+- [ ] **Drobne domknięcia warstwy RHI**:
+  - Implementacja `ITransferCommandList::copyBufferToTexture()` pod ładowanie tekstur bloków i materiałów modeli 3D.
+  - Zastąpienie domyślnego `UINT64_MAX` skończonym limitem czasu (np. `5–10 s`) w `VulkanTimelineSemaphore::wait()` ([VulkanSync.h](../src/renderer/RHI/Vulkan/VulkanSync.h)) w celu deterministycznego wykrywania TDR / `RHIError::DeviceLost`.
+  - Spięcie `insertBreadcrumb()` ze znacznikami debugowymi `vkCmdBeginDebugUtilsLabelEXT` / `vkCmdEndDebugUtilsLabelEXT` wokół każdego passa [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]] pod profilowanie w RenderDoc i Nsight Graphics.
 
 ---
 
-## 🎨 2. Ulepszenia Graficzne i Wizualne
-Poprawa estetyki renderowania voxelowego świata.
-- [ ] **Wokselowe Ambient Occlusion (AO)**: Cieniowanie styków i narożników bloków (przyciemnianie wierzchołków na podstawie obecności sąsiednich voxeli podczas budowania siatki). Nadaje silnikowi głębię 3D.
-- [ ] **Dynamiczne oświetlenie**: W pełni dynamiczne źródła światła (np. punktowe/reflektorowe światło przy pochodniach lub graczu) o płynnym zanikaniu intensywności, niezależne od siatki bloków.
-- [ ] **Cykl dnia i nocy**: Dynamiczna zmiana koloru tła nieba (clear color) oraz kierunku i barwy światła słonecznego na podstawie czasu systemowego.
+## 🎮 2. Fizyka i Poruszanie się
+
+Urealnienie poruszania się gracza w świecie mikrowokselowym (`VOXEL_SIZE = 0.05 m`, czyli 20 wokseli na 1 metr).
+
+- [ ] **Kontroler gracza (`PlayerController`) oddzielony od [[api/Camera|Camera]]**: Kamera pozostaje czystą matematyką widoku i orientacji, natomiast `PlayerController` realizuje fizykę w stałym kroku czasowym (`fixed timestep`) z grawitacją w metrach (`-9.81 m/s²`) dopasowaną do stałej `VOXEL_SIZE = 0.05f` w [[api/WorldTypes|WorldTypes]].
+- [ ] **Kolizje AABB-vs-voxel i micro-voxel auto-step**: Rozwiązywanie kolizji pudełka AABB gracza bezpośrednio na siatce chunków przez `ChunkManager::getBlockAt()` ([[api/ChunkManager|ChunkManager]]) z obowiązkowym **auto-stepem 4–8 wokseli (`20–40 cm`)**, niezbędnym przy mikrowokselowej skali terenu.
+- [ ] **Chodzenie, skakanie i tryb lotu**: Dodanie akcji `InputAction::Jump` oraz `InputAction::ToggleFlyMode` (przełączanie trybu Spectator vs chodzenie) w [InputAction.h](../src/input/InputAction.h) i [[api/Input|ActionManager]].
+- [ ] **Właściwości podłoża (`BlockProperties`)**: Statyczna tabela właściwości per `BlockType` (tarcie/ślizganie np. dla lodu, przezroczystość, emisyjność, kolizyjność) — bez powiększania 1-bajtowej struktury `Block`.
 
 ---
 
-## 🛠️ 3. Rozgrywka i Edycja Świata
-Wzbogacenie interakcji ze światem gry.
-- [ ] **Wybór bloków (Hotbar / Pasek wyboru)**:
-  - Dodanie paska wyboru bloków w ImGui.
-  - Wybór aktywnego bloku za pomocą cyfr `1-4` na klawiaturze.
-- [ ] **Dynamiczna fizyka płynów**: W pełni dynamiczny algorytm symulujący naturalne przelewanie i zachowanie płynów (np. modelowanie objętościowe oparte na automatach komórkowych lub uproszczona fizyka cząsteczkowa), pozwalający na realistyczny przepływ wody i wyrównywanie poziomów.
-- [ ] **Generator struktur (Drzewa, jaskinie)**:
-  - Generowanie jaskiń przy użyciu szumu 3D Perlina/Simplex.
-  - Dodawanie prostych struktur, takich jak drzewa (pień z drewna, liście) podczas generowania chunków.
+## 🎨 3. Ulepszenia Graficzne i Wizualne
+
+- [x] **Cykl dnia i nocy oraz atmosfera HDR**: Zaimplementowany kompletny system w [[api/RenderSettings|RenderSettings]] (`computeAtmosphereParams()`, `SceneLightingUBO`), proceduralne niebo HDR z tarczą słońca, poświatą Mie, zmierzchem, księżycem i gwiazdami ([sky.frag](../shaders/sky.frag)), mgła atmosferyczna z in-scatteringiem ([shader.frag](../shaders/shader.frag)) oraz panel ImGui *Lighting & Atmosphere* z presetami Dawn / Noon / Sunset / Night ([[api/ImGuiLayer|ImGuiLayer]]).
+- [ ] **Wokselowe Ambient Occlusion (baked per-vertex)**: Szybki fallback wizualny bez sprzętowego RT oraz wyostrzenie styków wokseli. Wymaga włączenia 2-bitowego AO narożników do `MaskCell` w [[algorithms/Greedy_Meshing|Greedy Meshing]], obracania przekątnej quada (`ao0 + ao2 > ao1 + ao3`), zsynchronizowania układu [Vertex.h](../src/renderer/Vertex.h) z odczytem wierzchołków w [voxel_gi.rchit](../shaders/voxel_gi.rchit) (`vertexIndex * stride`) oraz tłumienia baked AO przy włączonym RT GI (`scene.giParams.z > 0.5`).
+- [ ] **Dynamiczne oświetlenie (Point / Spot Lights + Emissive)**: Per-frame SSBO źródeł dynamicznych (w [[rhi/vulkan/04_Komendy_i_Bindless|VulkanBindless]] lub `set = 0, binding = 2`), a przy większej liczbie świateł (pochodnie, lampy) dedykowany compute pass **Clustered Forward+** w [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]] przed `SceneHDRPass`, z opcjonalną emisją bloków uwzględnianą w [voxel_gi.rchit](../shaders/voxel_gi.rchit).
 
 ---
 
-## ⚙️ 4. Systemy Podsilnikowe i Optymalizacje
-Usprawnienia pod maską.
-- [ ] **Zapis ustawień do pliku**: Zapisywanie render distance, czułości myszy i innych opcji do pliku `config.json` lub `.ini`.
-- [ ] **Occlusion Culling (GPU)**: Odrzucanie całych chunków, które są całkowicie zasłonięte przez inne chunki znajdujące się bliżej kamery (np. za pomocą Hi-Z lub zapytań o zajętość pikseli).
+## 🛠️ 4. Rozgrywka, Generacja Świata i Konfiguracja
+
+- [ ] **Wybór bloków (Hotbar `1–4` + ImGui)**: Dodanie akcji `SelectSlot1..4` i obsługi kółka myszy w [[api/Input|ActionManager]], usunięcie wpisanego na stałe `BlockType::Stone` w [World.cpp](../src/world/World.cpp) oraz wyświetlenie paska wyboru bloków w [[api/ImGuiLayer|ImGuiLayer]].
+- [ ] **Generator struktur (jaskinie 3D + drzewa międzychunkowe)**:
+  - Bezstanowy szum 3D `FastNoiseLite` dla jaskiń wewnątrz `Chunk::generateTerrain()` ([[api/Chunk|Chunk]]).
+  - Generowanie drzew zaprojektowane pod chunki `32³` (`1.6 m`, gdzie korony i pnie przekraczają granice sąsiednich chunków): deterministyczne kotwice pobierane z sąsiedztwa `±1` chunka (bez wyścigów danych w [[api/ThreadPool|ThreadPool]]) lub 2-fazowa dekoracja w [[api/ChunkManager|ChunkManager]], wraz z nowymi typami bloków `Wood`, `Leaves`, `Sand`, `Snow`.
+- [ ] **Dynamiczna fizyka płynów**: Rzadka kolejka aktywnych komórek (`std::unordered_map<ChunkCoord, FluidChunkData>`) zamiast zwiększania rozmiaru `Block` do 2 bajtów; symulacja o stałym kroku `10–20 Hz` z limitem operacji na klatkę i priorytetowym remeshingiem. Zależna od passa przezroczystej wody z sekcji 1.
+- [ ] **Zapis ustawień (`ConfigManager` — `config.json` / `.ini`)**: Trwały zapis [[api/RenderSettings|RenderSettings]] (ekspozycja, mgła, cykl dnia/nocy, RT GI, distance culling), `renderDistance`, `memoryLimitGB`, czułości myszy oraz mapowania klawiszy w [[api/Input|ActionManager]].
 
 ---
 
 ## 🚀 5. Modernizacja Kodu (C++20 / C++23)
-Stopniowe wprowadzanie nowoczesnych standardów języka w celu poprawy bezpieczeństwa, czytelności i wydajności.
+
+Przejście na nowoczesny standard C++23 w kluczowych podsystemach silnika zostało zrealizowane.
 
 ### 📦 Core, Input i Utils
-- [x] **`std::expected` zamiast wyjątków w `FileSystem::readFile`**: Bezpieczniejsza, funkcyjna obsługa błędów odczytu plików bez narzutu wyjątków.
-- [x] **Algorytmy `std::ranges` w statystykach i culling'u**: Użycie `std::ranges::fold_left` w `VoxelEngine.cpp` do liczenia średniego czasu klatki oraz `std::ranges::all_of` w `Frustum.cpp` zamiast klasycznych pętli.
-- [x] **Mocno typowane klawisze (`std::to_underlying`)**: Zastąpienie makr `LAVA_KEY_...` w `KeyCodes.h` oraz `LAVA_MOUSE_...` w `MouseButtonCodes.h` przez `enum class KeyCode : int32_t` i `enum class MouseButton : int32_t`, z rzutowaniem przez `std::to_underlying`.
-- [x] **Wątki z `std::move_only_function`**: Zastąpienie `std::function` w kolejce `ThreadPool::m_tasks` na rzecz `std::move_only_function`, co eliminuje potrzebę alokacji przez `std::make_shared` w `enqueue()`.
+- [x] **`std::expected` zamiast wyjątków w [[api/FileSystem|FileSystem]] (`readFile`) oraz `Result<T, E>` w `voxl::rhi`**: Funkcyjna obsługa błędów I/O i RHI bez narzutu wyjątków.
+- [x] **Algorytmy `std::ranges` w statystykach i cullingu**: `std::ranges::fold_left` w [[api/VoxelEngine|VoxelEngine]] (średni czas klatki) oraz `std::ranges::all_of` w [[api/Frustum|Frustum]].
+- [x] **Silnie typowane wejście (`std::to_underlying`)**: `enum class KeyCode : uint16_t`, `enum class MouseCode : uint8_t` i `enum class InputAction : uint8_t` w [InputCodes.h](../src/input/InputCodes.h) i [InputAction.h](../src/input/InputAction.h), rzutowane przez `std::to_underlying` w [[api/Input|GLFWInput]] i spinane w `ActionManager`.
+- [x] **Kolejka zadań z `std::move_only_function`**: Zastąpienie `std::function` w `ThreadPool::m_tasks` ([[api/ThreadPool|ThreadPool]]), co eliminuje zbędne alokacje `std::make_shared` w `enqueue()`.
 
 ### 🌍 World (Świat)
-- [x] **Płaskie tablice z widokiem `std::mdspan`**: Zastąpienie zagnieżdżonych tablic C-style w klasie `Chunk` (`Block m_blocks[32][32][32]`) spłaszczonym `std::array<Block, CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE>` z widokiem `std::mdspan` i wielowymiarowym operatorem `[]` z C++23.
-- [x] **Eliminacja zagnieżdżonych pętli (`std::views::cartesian_product`)**: Skrócenie generowania chunków w `Chunk::generateTerrain()` przy użyciu potoków ranges.
-- [x] **Formatowanie ścieżek i logów (`std::format` / `std::print`)**: Zastąpienie wolnego `std::stringstream` oraz klasycznego `std::cout`/`std::cerr` przez `std::format` i C++23-standardowe `std::print`/`std::println`.
+- [x] **Płaskie tablice z widokiem `std::mdspan`**: Spłaszczona tablica `std::array<Block, CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE>` (`32³ = 32 768` wokseli) z 3D widokiem `std::mdspan` i wielowymiarowym operatorem `[]` w [[api/Chunk|Chunk]].
+- [x] **Eliminacja zagnieżdżonych pętli (`std::views::cartesian_product`)**: Generowanie terenu w `Chunk::generateTerrain()` oparte na widokach ranges.
+- [x] **Nowoczesne formatowanie i logowanie (`std::format` / `std::print` / `std::println`)**: Zastąpienie strumieni `std::stringstream` i `std::cout` w [[api/WorldTypes|WorldTypes]] oraz pozostałych modułach silnika.
 
-### 🎨 Renderer & Vulkan
-- [x] **Zastąpienie par wskaźnik + rozmiar przez `std::span`**: Zabezpieczenie operacji kopiowania buforów w `MegaBuffer` poprzez templatyzowane `upload` przyjmujące `std::span<const T>`.
-- [x] **Potoki `std::ranges` w generowaniu komend rysowania**: Zastąpienie tradycyjnej pętli generującej komendy pośrednie rysowania (`VkDrawIndexedIndirectCommand`) w `VulkanContext::drawFrame` potokiem z `std::views::filter` i `std::views::transform`, kopiującym dane bezpośrednio do zmapowanej pamięci za pomocą `std::ranges::copy`.
-- [x] **Monadyczny `std::optional` w alokacji**: Zmiana typu zwracanego przez `MegaBuffer::allocate` na `std::optional<BlockAllocation>` i wykorzystanie operacji łańcuchowych takich jak `and_then` lub `or_else`.
-- [x] **Optymalizacja `std::vector` na `std::array` w Vertex**: Zmiana typu zwracanego z `Vertex::getAttributeDescriptions()` na `std::array<VkVertexInputAttributeDescription, 2>`, eliminująca dynamiczną alokację wektora.
+### 🎨 Renderer i RHI
+- [x] **Zastąpienie par wskaźnik + rozmiar przez `std::span`**: Szablonowe `MegaBuffer::upload(const BlockAllocation&, std::span<const T>)` w [[api/MegaBuffer|MegaBuffer]].
+- [x] **Monadyczny `std::optional` w alokacji**: `MegaBuffer::allocate()` zwraca `std::optional<BlockAllocation>`.
+- [x] **Statyczny `std::array` w `Vertex`**: `Vertex::getAttributeDescriptions()` w [Vertex.h](../src/renderer/Vertex.h) zwraca `std::array<VkVertexInputAttributeDescription, 2>` bez dynamicznej alokacji.
 
-## 🏗️ 6. Architektura RHI (Render Hardware Interface)
-Przebudowa obecnego, monolitycznego renderera (`VulkanContext`) na nowoczesną, w pełni modularną warstwę abstrakcji GPU (RHI). Architektura projektowana jest pod ekstremalne wymagania silników wokselowych (Bindless, GPU-Driven Culling, wielowątkowość).
+> [!TIP]
+> Planowany pierwotnie potok `std::ranges` dla CPU Multi-Draw Indirect został zastąpiony znacznie wydajniejszym **GPU Compute Cullingiem** w [[api/GpuCullingPass|GpuCullingPass]] ([culling.comp](../shaders/culling.comp) + `vkCmdDrawIndexedIndirectCount`).
 
-### 📋 Etapy wdrożenia nowej architektury
-- [x] **Faza 1: Typy bazowe i wirtualizacja zasobów**: Wprowadzenie struktury błędów `Result`, bezpiecznych uchwytów (Strongly Typed Handles z problemem ABA) oraz wirtualnych stert pamięci (Memory Heaps). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_1_base_types.md)**
-- [x] **Faza 2: Hierarchia Command List i WSI**: Wdrożenie bezpiecznych kolejek sprzętowych (`ITransfer`, `ICompute`, `IGraphics`) oraz obsługi cyklu życia Swapchaina z uwzględnieniem statusów błędów (`Occluded`, `OutOfDate`). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_2_command_lists_wsi.md)**
-- [x] **Faza 3: Hardware Synchronization**: Zastąpienie starych semaforów binarnych nowoczesnymi `Timeline Semaphores` oraz wdrożenie przesyłania pamięci między kolejkami (Queue Ownership Transfers). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_3_sync.md)**
-- [x] **Faza 4: Render Graph i PSOs**: Implementacja kompilacji asynchronicznych potoków (`FuturePipelineHandle`) oraz wdrożenie zautomatyzowanego Grafu Renderowania (`compile` & `execute`). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_4_render_graph.md)**
-- [x] **Faza 5: GPU-Driven Rendering i Bindless**: Przejście na `drawIndexedIndirectCount` pod Compute Culling na GPU oraz wdrożenie globalnej sterty deskryptorów (Bindless). 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_5_gpu_driven.md)**
-- [x] **Faza 6: Voxel Global Illumination (Ray Tracing)**: Implementacja `IRayTracingCommandList` do budowy struktur akceleracyjnych i strzelania promieniami dla fotorealistycznego oświetlenia wokseli. 🔗 **[C++ Tutorial](file:///c:/dev/repos/VoxelEngine/docs/rhi_implementation/phase_6_ray_tracing.md)**
+---
 
-### 📐 Ostateczny Schemat Architektoniczny
-Poniższy diagram prezentuje docelowy układ klas (Master Plan), do którego dążymy w ramach wyżej wymienionych faz refaktoryzacji.
+## 🏗️ 6. Architektura RHI (Render Hardware Interface) — Wdrożony Rdzeń
 
-🔗 **[Pełny i szczegółowy plan wdrożenia (Implementation Plan)](file:///C:/Users/mikos/.gemini/antigravity/brain/bbb72c3a-947e-4d71-9549-92662d1af333/implementation_plan.md)**
+> [!IMPORTANT]
+> **Zakres warstwy `voxl::rhi`:** RHI jest zaprojektowane jako **modularna warstwa abstrakcji dla Vulkan 1.3 + `RenderGraph`** (nagłówki RHI używają bezpośrednio typów Vulkan, takich jak `VkFormat`, `VkRenderingInfo` czy `VkDeviceAddress`). Silnik świadomie nie utrzymuje wielobackendowych portów DX12/Metal ani architektury Explicit Multi-GPU (`enumerateAdapters()` służy do wyboru pojedynczego, optymalnego adaptera GPU).
+
+### 📋 Zrealizowane etapy wdrożenia RHI (Fazy 1–6)
+
+- [x] **Faza 1: Typy bazowe i wirtualizacja zasobów**: `Result<T, E>` na `std::expected`, 64-bitowe generacyjne uchwyty `ResourceHandle<Tag>`, `ResourcePool` oraz wirtualne sterty pamięci `MemoryHeap` — [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI i typy bazowe]], [[rhi/02_Pamiec_i_MemoryHeap|Pamięć i MemoryHeap]].
+- [x] **Faza 2: Urządzenie, hierarchia Command List i WSI**: `IRHI`, `IDevice`, dziedziczenie wirtualne `ICommandList` (`ITransfer`, `ICompute`, `IGraphics`, `IRayTracing`) oraz `VulkanSwapchain` z obsługą statusów `Optimal`, `Suboptimal`, `OutOfDate`, `Occluded` — [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i urządzenie]], [[rhi/vulkan/02_Swapchain_i_WSI|Swapchain i WSI]].
+- [x] **Faza 3: Synchronizacja sprzętowa i transfery**: `VulkanTimelineSemaphore`, `vkQueueSubmit2`, mechanizmy `VulkanQueueTransfer` (Release/Acquire) i `VulkanStagingTransfer` — [[rhi/vulkan/03_Synchronizacja_i_Transfery|Synchronizacja i transfery]].
+- [x] **Faza 4: RenderGraph i asynchroniczne potoki**: `RenderGraph` (walidacja, zależności RAW/WAW/WAR, sortowanie Kahna + dead-pass culling, zachłanny aliasing zasobów tymczasowych w `HeapPoolKey`, bariery Sync2) oraz `AsyncPipelineManager` z pulą `std::jthread` i trwałym `pipeline_cache.bin` — [[rhi/03_RenderGraph_i_Aliasing|RenderGraph i aliasing]], [[rhi/04_Asynchroniczna_Kompilacja_Potokow|Asynchroniczna kompilacja potoków]].
+- [x] **Faza 5: GPU-Driven Rendering i Global Bindless**: `GpuCullingPass` (`shaders/culling.comp` + `drawIndexedIndirectCount` + CPU fallback), zunifikowany `VulkanCommandList` oraz descriptor heap `VulkanBindless` — [[rhi/vulkan/04_Komendy_i_Bindless|Komendy i Bindless]], [[api/GpuCullingPass|GpuCullingPass]].
+- [x] **Faza 6: Sprzętowy Ray Tracing Voxel GI**: Zero-copy **Triangle BLAS** budowany bezpośrednio na `MegaBuffer` (budżet `32/klatkę`), leniwie przebudowywany TLAS (`ChunkASInstance`), `ShaderBindingTable` oraz 3-etapowy potok `rgen`/`rmiss`/`rchit` — [[rhi/vulkan/05_Ray_Tracing_i_SBT|Ray Tracing i SBT]], [[api/VoxelGIPass|VoxelGIPass]].
+
+### 📐 Aktualny Schemat Architektury (`voxl::rhi` + `Renderer` + Passy)
+
+Diagram przedstawia faktyczny układ klas zaimplementowanych w kodzie (`src/renderer/` oraz `src/renderer/RHI/`):
 
 ```mermaid
 classDiagram
-    %% --- Podstawy Typów i Swapchain Status ---
-    class Result~T~ {
-        <<struct>>
-        +T value
-        +RHIError error
-    }
-    
-    class SwapchainStatus {
-        <<enum>>
-        Optimal
-        Suboptimal
-        OutOfDate
-        Occluded
-    }
-
-    class PhysicalAdapterInfo {
-        <<struct>>
-        +string name
-        +uint32_t deviceMask
-    }
-
-    class DeviceLimits {
-        <<struct>>
-        +uint32_t minUniformBufferOffsetAlignment
-        +uint32_t minStorageBufferOffsetAlignment
-    }
-
-    %% --- Silnie typowane uchwyty ---
-    class StronglyTypedHandles {
-        <<struct>>
-        +BufferHandle
-        +TextureHandle
-        +MemoryHeapHandle
-        +SwapchainHandle
-        +FuturePipelineHandle
-        +TimelineSemaphoreHandle
-        +AccelerationStructureHandle
-    }
-
-    %% --- Główne Interfejsy RHI ---
     class IRHI {
         <<interface>>
-        +init() void
+        +init(window) Result
         +shutdown() void
         +waitIdle() void
-        
-        %% Explicit Multi-GPU (mGPU)
-        +enumerateAdapters() PhysicalAdapterInfo[]
-        +createDevice(PhysicalAdapterInfo[]) IDevice*
-        
-        %% Swapchain & WSI
-        +createSwapchain(windowHandle) Result~SwapchainHandle~
-        +resizeSwapchain(SwapchainHandle, width, height) void
-        
-        %% Ramka i Bezpieczne Przerywanie (Occlusion/Minimization)
-        +beginFrame() FrameSyncInfo
-        +getBackbuffer(SwapchainHandle) Result~TextureHandle, SwapchainStatus~
+        +enumerateAdapters() vector
+        +createDevice(adapters) Result
+        +createSwapchain(window) Result
+        +resizeSwapchain(handle, w, h) Result
+        +beginFrame() Result
+        +acquireNextImage(handle, outIdx) Result
         +endFrame() void
-        +present(SwapchainHandle, TimelineSemaphoreHandle wait, uint64_t waitVal, uint32_t imageIndex) Result~void, SwapchainStatus~
-        
-        +loadPipelineCache(void* data, size) void
+        +present(handle, waitSem, waitVal, imgIdx) Result
     }
 
     class IDevice {
         <<interface>>
         +getDeviceLimits() DeviceLimits
-        
-        %% Memory & Aliasing (NodeMask dla mGPU)
-        +allocateMemoryHeap(size, memoryType, nodeMask) Result~MemoryHeapHandle~
-        +mapHeap(MemoryHeapHandle) void*
-        +unmapHeap(MemoryHeapHandle) void
-        +createPlacedBuffer(BufferDesc, MemoryHeapHandle, offset) Result~BufferHandle~
-        +createPlacedTexture(TextureDesc, MemoryHeapHandle, offset) Result~TextureHandle~
-        
-        %% Ray Tracing (Voxel Global Illumination)
-        +createAccelerationStructure(ASDesc) Result~AccelerationStructureHandle~
-        
-        %% Async Pipelines
-        +createGraphicsPipelineAsync(GraphicsDesc) FuturePipelineHandle
-        +createRayTracingPipelineAsync(RTDesc) FuturePipelineHandle
-        +resolvePipeline(FuturePipelineHandle) Result~PipelineHandle~
-        
-        %% Global Bindless
-        +initGlobalBindlessHeap(maxDescriptors) void
-        
-        %% Synchronizacja (Timeline)
-        +createTimelineSemaphore(initialValue) TimelineSemaphoreHandle
-        +waitTimelineSemaphore(TimelineSemaphoreHandle, value, timeout) void
-        +signalTimelineSemaphore(TimelineSemaphoreHandle, value) void
-        
-        %% Commands
+        +allocateMemoryHeap(desc) Result
+        +createPlacedBuffer(desc, heap, offset) Result
+        +createPlacedTexture(desc, heap, offset) Result
+        +createBuffer(desc) Result
+        +createTexture(desc) Result
+        +createTimelineSemaphore(initialValue) Result
+        +waitTimelineSemaphore(handle, val, timeoutNs) Result
         +getGraphicsCommandList() IGraphicsCommandList*
         +getComputeCommandList() IComputeCommandList*
         +getTransferCommandList() ITransferCommandList*
         +getRayTracingCommandList() IRayTracingCommandList*
-        +submitCommandLists(QueueType, ICommandList**, count, waitSem, waitVal, signalSem, signalVal) void
+        +submitCommandLists(desc) Result
+        +initGlobalBindlessHeap() Result
+        +createAccelerationStructure(desc) Result
     }
 
-    %% --- Render Graph ---
-    class RenderGraph {
-        +createTransientTexture(TextureDesc) TextureHandle
-        +addPass(PassName, callback)
-        +compile() void
-        +execute(IDevice*, FrameContext) void
-    }
-
-    %% --- Command Lists ---
     class ICommandList {
         <<interface>>
         +begin() void
         +end() void
-        +queueOwnershipTransfer(ResourceHandle, QueueType src, QueueType dst) void
-        
-        %% Diagnostyka Crashy (Aftermath / Radeon GPU Detective)
-        +insertBreadcrumb(string markerName) void
+        +queueOwnershipTransfer(res, src, dst) void
+        +insertBreadcrumb(markerName) void
     }
-    
+
     class ITransferCommandList {
         <<interface>>
-        +copyBuffer(BufferHandle src, dst, size) void
+        +copyBuffer(src, dst, srcOff, dstOff, size) void
+        +fillBuffer(dst, offset, size, data) void
     }
-    
+
     class IComputeCommandList {
         <<interface>>
-        +bindGlobalDescriptorHeap() void
-        +pushConstants(...) void
-        +dispatchCompute(groupX, groupY, groupZ) void
-        +dispatchComputeIndirect(BufferHandle argsBuffer, offset) void
+        +bindGlobalDescriptorHeap(bindPoint, layout, setIdx) void
+        +pushConstants(layout, stages, offset, size, data) void
+        +dispatchCompute(x, y, z) void
+        +dispatchComputeIndirect(argsBuffer, offset) void
+    }
+
+    class IGraphicsCommandList {
+        <<interface>>
+        +beginRendering(renderingInfo) void
+        +endRendering() void
+        +setViewport(x, y, w, h, minD, maxD) void
+        +setScissor(x, y, w, h) void
+        +drawIndexed(idxCount, instCount, firstIdx, vtxOff, firstInst) void
+        +drawIndexedIndirectCount(buf, off, cntBuf, cntOff, maxCnt, stride) void
     }
 
     class IRayTracingCommandList {
         <<interface>>
-        %% Dedykowana podklasa pod budowe struktur i strzelanie promieniami
-        +buildAccelerationStructure(ASDesc, ScratchBufferHandle) void
-        +traceRays(width, height, depth, ShaderBindingTable) void
-    }
-    
-    class IGraphicsCommandList {
-        <<interface>>
-        +beginRendering(...) void
-        +endRendering() void
-        +setViewport(...) void
-        +setScissor(...) void
-        +drawIndexedIndirectCount(...) void
-    }
-
-    %% --- Implementacja Vulkan (Ukryta wewnątrz modułu RHI) ---
-
-    class VulkanDevice {
-        -VkDevice m_device
-        -VmaAllocator m_allocator
-        -DeletionQueue m_deletionQueues[MAX_FRAMES]
-        -ThreadLocalPools m_threadPools
-        +getGraphicsCommandList() IGraphicsCommandList*
+        +bindRayTracingPipeline(pipeline) void
+        +bindRayTracingDescriptorSets(layout, firstSet, sets) void
+        +buildAccelerationStructure(params, dstAS, scratch) void
+        +accelerationStructureBarrier() void
+        +traceRays(sbtRegions, w, h, d) void
     }
 
     class VulkanRHI {
         -VkInstance m_instance
-        -vector~PhysicalAdapterInfo~ m_adapters
-        +getDevice() IDevice*
-        +beginFrame() FrameSyncInfo
+        -unique_ptr~VulkanDevice~ m_device
+        -ResourcePool m_swapchains
+        -TimelineSemaphoreHandle m_frameTimelineSemaphore
+    }
+
+    class VulkanDevice {
+        -VkDevice m_device
+        -VmaAllocator m_allocator
+        -VulkanBindless m_bindlessHeap
+        -array~DeletionQueue, 2~ m_deletionQueues
+        -unordered_map m_threadPools
     }
 
     class VulkanCommandList {
-        -VkCommandBuffer m_cmd
-        +begin() void
-        +end() void
-        +drawIndexedIndirectCount(...) void
-        +dispatchCompute(...) void
+        -VulkanDevice* m_device
+        -VkCommandBuffer m_commandBuffer
+        -QueueType m_queueType
     }
 
-    %% --- Kod Wysokiego Poziomu (Logika Silnika) ---
-
-    class WorldRenderer {
-        -IDevice* m_device
-        -BufferHandle m_megaVertexBuffer
-        -BufferHandle m_indirectDrawBuffer
-        -BufferHandle m_lightDataDynamic
-        -PipelineHandle m_cullingComputePipeline
-        +init(IDevice* device)
-        +dispatchGPUCulling(IComputeCommandList* cmd)
-        +render(IGraphicsCommandList* cmd)
+    class VulkanBindless {
+        +registerStorageBuffer(buf, off, range) uint32_t
+        +registerSampledImage(view, sampler, layout) uint32_t
+        +registerStorageImage(view, layout) uint32_t
     }
 
-    %% --- Relacje ---
+    class RenderGraph {
+        +addPass(name) RGPass
+        +importTexture(name, handle, initState, finalState) RGTextureHandle
+        +importBuffer(name, handle, initState, finalState) RGBufferHandle
+        +createTransientTexture(name, desc) RGTextureHandle
+        +createTransientBuffer(name, desc) RGBufferHandle
+        +compile() Result
+        +execute(cmdList) void
+    }
+
+    class AsyncPipelineManager {
+        +initialize(device, cacheFilePath, workerThreads) Result
+        +compileGraphicsPipelineAsync(desc) FuturePipelineHandle
+        +compileComputePipelineAsync(desc) FuturePipelineHandle
+        +tryGetPipeline(handle, fallback) VkPipeline
+        +resolvePipeline(handle) Result
+    }
+
+    class Renderer {
+        -unique_ptr~VulkanRHI~ m_rhi
+        -VulkanDevice* m_device
+        -unique_ptr~RenderGraph~ m_renderGraph
+        -unique_ptr~AsyncPipelineManager~ m_pipelineManager
+        -unique_ptr~MegaBuffer~ m_megaVertexBuffer
+        -unique_ptr~MegaBuffer~ m_megaIndexBuffer
+        -RenderSettings m_settings
+        -GpuCullingPass m_gpuCullingPass
+        -VoxelGIPass m_voxelGIPass
+        -PostProcessPass m_postProcessPass
+        -ImGuiLayer m_imguiLayer
+        +drawFrame(viewMatrix, chunks) void
+        +onResize(width, height) void
+    }
+
+    class GpuCullingPass {
+        +prepareAndAddPasses(rg, frameIdx, frustum, camPos, chunks) FrameOutput
+        +recordDraw(cmd, frameIdx, output) void
+    }
+
+    class VoxelGIPass {
+        -unique_ptr~VulkanAccelerationStructureBuilder~ m_asBuilder
+        -ShaderBindingTable m_sbt
+        +addPass(rg, frameIdx, extent, view, proj, atmo, enabled, chunks) RGTextureHandle
+    }
+
+    class PostProcessPass {
+        +record(cmd, frameIdx, hdrView, extent, settings) void
+    }
+
+    class ImGuiLayer {
+        +render(commandBuffer) void
+    }
+
     ICommandList <|-- ITransferCommandList
     ITransferCommandList <|-- IComputeCommandList
     IComputeCommandList <|-- IGraphicsCommandList
     IComputeCommandList <|-- IRayTracingCommandList
 
-    IRHI <|-- VulkanRHI : implementuje
-    IDevice <|-- VulkanDevice : implementuje
-    IGraphicsCommandList <|-- VulkanCommandList : implementuje
-    IRayTracingCommandList <|-- VulkanCommandList : implementuje
+    IRHI <|-- VulkanRHI
+    IDevice <|-- VulkanDevice
+    IGraphicsCommandList <|-- VulkanCommandList
+    IRayTracingCommandList <|-- VulkanCommandList
 
-    IRHI --> IDevice : weryfikuje mGPU
-    IDevice --> ICommandList : tworzy specjalizowane listy
-    RenderGraph --> IDevice : odpytuje limity i bariery
-    
-    WorldRenderer --> IDevice : alokuje VRAM
-    WorldRenderer --> RenderGraph : dodaje passy renderowania
+    VulkanRHI *-- VulkanDevice
+    VulkanDevice *-- VulkanBindless
+    VulkanDevice ..> VulkanCommandList : tworzy per wątek/klatka
+
+    Renderer *-- VulkanRHI
+    Renderer *-- RenderGraph
+    Renderer *-- AsyncPipelineManager
+    Renderer *-- GpuCullingPass
+    Renderer *-- VoxelGIPass
+    Renderer *-- PostProcessPass
+    Renderer *-- ImGuiLayer
+    RenderGraph --> VulkanDevice : zarządza stertami i Sync2
 ```

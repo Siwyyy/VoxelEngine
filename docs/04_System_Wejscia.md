@@ -1,78 +1,98 @@
 # ⌨️ System Wejścia i Interakcja
 
-System wejścia w [[api/VoxelEngine|VoxelEngine]] odpowiada za przechwytywanie zdarzeń od użytkownika (klawiatura, mysz) oraz przekładanie ich na ruch kamery w przestrzeni 3D oraz interakcję z voxelami w świecie gry.
+System wejścia w [[api/VoxelEngine|VoxelEngine]] odpowiada za odpytywanie stanu klawiatury i myszy, mapowanie fizycznych przycisków na logiczne akcje gry oraz przekładanie ich na ruch [[api/Camera|kamery]] i interakcję z wokselami w [[api/World|świecie gry]].
+
+Pełna referencja API i sygnatury wszystkich klas znajdują się w karcie **[[api/Input|System Obsługi Wejścia (API)]]**.
 
 ---
 
 ## 🏛️ 1. Architektura Systemu Wejścia
 
-System wejścia opiera się na **wzorcu Singleton** oraz polimorfizmie, oddzielając abstrakcję obsługi wejścia od konkretnej implementacji biblioteki okna (w tym przypadku GLFW).
+System wejścia jest podzielony na trzy wyraźne warstwy (wszystkie w katalogu `src/input/`):
 
-* **Klasa bazowa [[api/Input|Input]]**:
-  * Definiuje interfejs i przechowuje statyczny wskaźnik do instancji `s_instance`.
-  * Udostępnia statyczne metody pomocnicze, które mogą być wywoływane w dowolnym miejscu w kodzie:
-    * `Input::isKeyPressed(keycode)`
-    * `Input::isMouseButtonPressed(button)`
-    * `Input::getMousePosition()`
-* **Klasa [[api/Input|GLFWInput]]**:
-  * Konkretna implementacja bazująca na bibliotece GLFW.
-  * Pobiera stan klawiszy bezpośrednio z okna GLFW za pomocą funkcji `glfwGetKey` i `glfwGetMouseButton`.
-  * Śledzi pozycję kursora myszy za pomocą `glfwGetCursorPos`.
+1. **Silnie typowane kody i akcje**:
+   - [InputCodes.h](../src/input/InputCodes.h) — typy wyliczeniowe `KeyCode : uint16_t` (kody klawiszy zgodne z GLFW) oraz `MouseCode : uint8_t` (`Button1..Button8`, aliasy `Left = 0`, `Right = 1`, `Middle = 2`).
+   - [InputAction.h](../src/input/InputAction.h) — typ wyliczeniowy `InputAction : uint8_t` definiujący logiczne akcje gry niezależne od sprzętu.
+2. **Niskopoziomowa abstrakcja sprzętowa ([[api/Input|Input]] / [[api/Input|GLFWInput]])**:
+   - Klasa bazowa `Input` ([Input.h](../src/input/Input.h)) udostępnia statyczne metody `isKeyPressed(KeyCode)`, `isMouseButtonPressed(MouseCode)` oraz `getMousePosition()` delegujące do wskaźnika `s_instance`.
+   - Klasa `GLFWInput final` ([GLFWInput.h](../src/input/GLFWInput.h), [GLFWInput.cpp](../src/input/GLFWInput.cpp)) implementuje interfejs z użyciem C++23 `std::to_underlying(...)` i funkcji `glfwGetKey`, `glfwGetMouseButton` oraz `glfwGetCursorPos`.
+3. **Wysokopoziomowy menedżer akcji ([[api/Input|ActionManager]])**:
+   - Klasa `ActionManager` ([ActionManager.h](../src/input/ActionManager.h), [ActionManager.cpp](../src/input/ActionManager.cpp)) mapuje każdą wartość `InputAction` na listę powiązań `InputBinding = std::variant<KeyCode, MouseCode>`.
+   - Pozwala przypisać wiele klawiszy lub przycisków myszy do tej samej akcji bez modyfikowania kodu kamery czy pętli głównej.
+
+```mermaid
+flowchart LR
+    GLFW["GLFW (glfwGetKey / glfwGetMouseButton / glfwGetCursorPos)"] --> GLFWIn["GLFWInput (final)"]
+    GLFWIn --> InputBase["Input (interfejs statyczny)"]
+    InputBase --> AM["ActionManager (InputAction -> variant KeyCode/MouseCode)"]
+    InputBase --> CamMouse["Camera (getMousePosition)"]
+    AM --> CamMove["Camera (ruch WSAD / Space / Shift)"]
+    AM --> EngineLoop["VoxelEngine (Exit / ToggleCursor / Interact)"]
+```
 
 ---
 
-## 🎮 2. Klawiszologia i Przypisanie Klawiszy (Keybindings)
+## 🎮 2. Klawiszologia i Domyślne Powiązania Akcji
 
-Kody klawiszy są zmapowane w plikach nagłówkowych `src/input/KeyCodes.h` oraz `MouseButtonCodes.h` pod wspólnym prefiksem `LAVA_KEY_*`. 
+Domyślne mapowanie akcji jest rejestrowane w konstruktorze [[api/VoxelEngine|VoxelEngine]] ([VoxelEngine.cpp](../src/core/VoxelEngine.cpp)) za pomocą `m_actionManager.bindAction(...)`:
 
-| Klawisz | Akcja w Grze | Opis |
-| :--- | :--- | :--- |
-| **W / S** | Ruch w przód / w tył | Przemieszcza kamerę wzdłuż jej wektora kierunku na płaszczyźnie poziomej. |
-| **A / D** | Ruch w lewo / w prawo | Przemieszcza kamerę na boki (krok w bok - strafe). |
-| **Space** | Ruch w górę | Podnosi pozycję kamery pionowo do góry. |
-| **Left Shift** | Ruch w dół | Obniża pozycję kamery pionowo w dół. |
-| **TAB** | Przełączanie kursora | Zwalnia kursor myszy z okna gry, umożliwiając interakcję z GUI ImGui. Ponowne naciśnięcie blokuje kursor w trybie gry. |
-| **ESC** | Wyjście z gry | Inicjuje procedurę zamykania okna i bezpieczny zapis świata. |
+| Klawisz / Przycisk | Kod (`InputCodes.h`) | Akcja (`InputAction`) | Opis działania |
+| :--- | :--- | :--- | :--- |
+| **W / S** | `KeyCode::W` / `KeyCode::S` | `MoveForward` / `MoveBackward` | Przesuwa kamerę w przód / w tył po poziomej płaszczyźnie XZ (`flatFront`). |
+| **A / D** | `KeyCode::A` / `KeyCode::D` | `MoveLeft` / `MoveRight` | Przesuwa kamerę na boki wzdłuż lokalnego wektora `m_right` (strafe). |
+| **Space** | `KeyCode::Space` | `MoveUp` | Podnosi kamerę pionowo wzdłuż `m_worldUp`. |
+| **Left Shift** | `KeyCode::LeftShift` | `MoveDown` | Obniża kamerę pionowo wzdłuż `m_worldUp`. |
+| **LPM (Lewe)** | `MouseCode::Left` (`0`) | `Interact` | Niszczy trafiony woksel (`BlockType::Air`) przy zablokowanym kursorze. |
+| **PPM (Prawe)** | `MouseCode::Right` (`1`) | `SecondaryInteract` | Stawia nowy woksel (`BlockType::Stone`) na sąsiedniej ściance trafionego bloku. |
+| **TAB** | `KeyCode::Tab` | `ToggleCursor` | Przełącza tryb kursora (detekcja zbocza `tabPressed && !m_tabPressedLastFrame`): uwalnia kursor pod GUI ImGui lub blokuje go w trybie gry. |
+| **ESC** | `KeyCode::Escape` | `Exit` | Ustawia flagę zamknięcia okna (`glfwSetWindowShouldClose`), uruchamiając ekran zapisu i czyszczenie zasobów. |
+
+> [!TIP]
+> Podczas gdy kursor jest zablokowany (`!m_cursorEnabled`), pętla główna ustawia flagę `ImGuiConfigFlags_NoMouse` w `ImGui::GetIO()`, dzięki czemu ruchy myszą i kliknięcia w trakcie gry nie aktywują przypadkowo kontrolek ImGui. Po naciśnięciu **TAB** flaga jest zdejmowana, a `Camera::resetMouse()` zapobiega skokowi obrotu kamery po powrocie do trybu gry.
 
 ---
 
 ## 👁️ 3. Obsługa Myszy i Ruch Kamery (Look-Around)
 
-Kiedy kursor myszy jest przechwycony przez okno (`GLFW_CURSOR_DISABLED`), ruchy myszą sterują obrotem kamery.
+Gdy kursor jest przechwycony przez okno (`GLFW_CURSOR_DISABLED` ustawiane przez `Window::enableCursor(false)`), ruch myszy steruje orientacją [[api/Camera|kamery]]:
 
-1. **Pobieranie pozycji**: W klasie [[api/Camera|Camera]] pobierana jest aktualna pozycja kursora za pomocą `Input::getMousePosition()`.
-2. **Obliczanie offsetu**: Różnica pozycji kursora między bieżącą a poprzednią klatką definiuje przesunięcie myszy (`xOffset`, `yOffset`).
-3. **Modyfikacja obrotu**:
-   * Przesunięcia są mnożone przez czułość myszy (`m_mouseSensitivity`).
-   * Zmieniają one kąty **Yaw** (obrót w poziomie) oraz **Pitch** (obrót w pionie).
-   * Kąt **Pitch** jest ograniczony (clamped) w zakresie od `-89.0f` do `89.0f` stopni, aby zapobiec zjawisku gimbal lock i "odwróceniu" kamery.
-4. **Aktualizacja wektorów**: Na podstawie trygonometrii obliczany jest nowy wektor kierunku patrzenia kamery (`Front`):
+1. **Pobieranie pozycji**: `Camera::update(float deltaTime)` odczytuje bieżące współrzędne kursora poprzez `Input::getMousePosition()`.
+2. **Ochrona przed skokiem (`m_firstMouse`)**: Pierwsza klatka po starcie lub po wywołaniu `Camera::resetMouse()` inicjalizuje `m_lastX` i `m_lastY` bez generowania skoku obrotu.
+3. **Obliczanie przesunięcia i kątów**:
+   - `xOffset = (xPos - m_lastX) * m_mouseSensitivity` (domyślnie `m_mouseSensitivity = 0.1f`).
+   - `yOffset = (m_lastY - yPos) * m_mouseSensitivity` (odwrócona oś Y okna).
+   - Kąt `m_pitch` jest ograniczany funkcją `std::clamp(m_pitch, -89.0f, 89.0f)`, co eliminuje ryzyko obrotu przez zenit/nadir (gimbal lock).
+4. **Aktualizacja bazy wektorów**: Metoda `updateCameraVectors()` przelicza znormalizowane wektory `m_front`, `m_right` i `m_up`:
    $$\text{Front.x} = \cos(\text{Yaw}) \cdot \cos(\text{Pitch})$$
    $$\text{Front.y} = \sin(\text{Pitch})$$
    $$\text{Front.z} = \sin(\text{Yaw}) \cdot \cos(\text{Pitch})$$
 
 ---
 
-## ⛏️ 4. Interakcja z voxelami (Budowanie i Niszczenie)
+## ⛏️ 4. Interakcja z Wokselami (Budowanie i Niszczenie)
 
-Detekcja kliknięć myszy odbywa się w pętli głównej [[api/VoxelEngine|VoxelEngine]]::mainLoop() pod warunkiem, że kursor myszy jest zablokowany (gracz patrzy na świat):
+Obsługa kliknięć myszy odbywa się w `VoxelEngine::mainLoop()` ([VoxelEngine.cpp](../src/core/VoxelEngine.cpp)) wyłącznie wtedy, gdy kursor jest zablokowany (`!m_cursorEnabled`):
 
 ```cpp
-if (m_clickCooldown > 0.0f) {
+if (m_clickCooldown > 0.0f)
+{
     m_clickCooldown -= deltaTime;
-} else {
-    bool leftClick  = Input::isMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
-    bool rightClick = Input::isMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT);
+}
+else
+{
+    const bool leftClick  = m_actionManager.isActionPressed(InputAction::Interact);
+    const bool rightClick = m_actionManager.isActionPressed(InputAction::SecondaryInteract);
 
-    if (leftClick || rightClick) {
+    if (leftClick || rightClick)
+    {
         m_world->processPlayerInteraction(m_camera->getPosition(), m_camera->getFront(), leftClick, rightClick);
-        m_clickCooldown = 0.2f; // Cooldown 200 ms zapobiega wielokrotnemu kliknięciu w jednej klatce
+        m_clickCooldown = 0.05f;
     }
 }
 ```
 
-* **Cooldown (0.2s)**: Zapobiega błyskawicznemu niszczeniu lub stawianiu dziesiątek bloków naraz w wyniku jednego kliknięcia.
-* **Kliknięcie Lewe (Niszczenie)**: Promień [[algorithms/Raycasting_DDA|DDA]] wyszukiwany w [[api/World|World]] oznacza trafiony voxel na `BlockType::Air` (zdefiniowany w [[api/Chunk|Chunk.h]]).
-* **Kliknięcie Prawe (Stawianie)**: Promień [[algorithms/Raycasting_DDA|DDA]] wykrywa, z której strony uderzył w voxel (np. od góry, od dołu, z boku), i stawia nowy blok `BlockType::Stone` na sąsiedniej wolnej pozycji.
+- **Cooldown (`0.05f` = 50 ms)**: Ogranicza częstotliwość edycji do maksymalnie 20 operacji na sekundę przy przytrzymanym przycisku myszy, dając responsywne rzeźbienie w skali mikrowokseli (`0.05 m`) bez niekontrolowanego usuwania całych ścian w jednej klatce.
+- **LPM (`InputAction::Interact`)**: [[api/VoxelRaycaster|VoxelRaycaster]] (algorytm [[algorithms/Raycasting_DDA|Raycasting DDA]]) wyznacza trafiony woksel w zasięgu do `60` wokseli (`3.0 m`), a [[api/World|World]] ustawia go na `BlockType::Air`.
+- **PPM (`InputAction::SecondaryInteract`)**: Na podstawie sąsiedniej pozycji `placePos` zwróconej przez `VoxelRaycaster::castRay()` stawiany jest blok `BlockType::Stone`.
 
-Więcej o algorytmie śledzenia promienia w siatce voxelowej ([[algorithms/Raycasting_DDA|DDA Raycasting]]) przeczytasz w rozdziale **[[03_System_Swiata_i_Chunki]]**.
+Więcej szczegółów o samym algorytmie śledzenia promienia oraz odświeżaniu siatki z priorytetem `0` znajdziesz w artykułach **[[algorithms/Raycasting_DDA|Raycasting DDA]]** oraz **[[03_System_Swiata_i_Chunki|System Świata i Chunki]]**.

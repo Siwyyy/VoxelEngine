@@ -1,6 +1,6 @@
 # Klasa Chunk
 
-Klasa **`Chunk`** reprezentuje trójwymiarowy fragment świata gry o stałym rozmiarze. Odpowiada za przechowywanie voxelowych struktur danych, generowanie terenu (przy użyciu szumów szkieletowych), budowanie siatki wierzchołków przy użyciu algorytmu optymalizacyjnego [[algorithms/Greedy_Meshing|Greedy Meshing]], alokację pamięci w buforach GPU oraz zapis i odczyt stanów z dysku.
+Klasa **`Chunk`** reprezentuje sześcienny fragment świata o wymiarach $32 \times 32 \times 32$ wokseli. Odpowiada za przechowywanie danych blokowych w płaskiej tablicy `std::array` indeksowanej widokiem C++23 `std::mdspan`, proceduralne generowanie terenu (`FastNoiseLite`), budowanie zoptymalizowanej siatki wierzchołków algorytmem [[algorithms/Greedy_Meshing|Greedy Meshing]] z podwójnym buforowaniem alokacji w [[api/MegaBuffer|MegaBuffer]] oraz serializację [[algorithms/Kompresja_RLE|RLE]].
 
 Definicja klasy znajduje się w pliku [Chunk.h](../../src/world/Chunk.h), a jej implementacja w [Chunk.cpp](../../src/world/Chunk.cpp).
 
@@ -23,14 +23,22 @@ namespace voxl
     struct Block
     {
         BlockType type;
-        uint8_t metadata;
-        // ...
+
+        Block() : type(BlockType::Air) {}
+        Block(const BlockType t) : type(t) {}
+
+        bool operator==(const Block& other) const { return type == other.type; }
+        bool operator!=(const Block& other) const { return type != other.type; }
+        bool operator==(const BlockType t) const { return type == t; }
+        bool operator!=(const BlockType t) const { return type != t; }
+
+        operator BlockType() const { return type; }
     };
 
     class Chunk
     {
     public:
-        static constexpr int CHUNK_SIZE = 64;
+        static constexpr size_t CHUNK_SIZE = 32;
 
         Chunk(glm::vec3 position, MegaBuffer* vb, MegaBuffer* ib);
         Chunk(Chunk&&)            = delete;
@@ -38,71 +46,89 @@ namespace voxl
         ~Chunk();
 
         void generateTerrain();
-        void buildMesh();
 
         [[nodiscard]] glm::vec3 getPosition() const { return m_position; }
-        [[nodiscard]] uint32_t getIndexCount() const { return m_indexCount; }
+        void setNeighbor(int32_t direction, const std::weak_ptr<Chunk>& neighbor);
 
-        bool setBlock(int x, int y, int z, Block block);
-        [[nodiscard]] Block getBlock(int x, int y, int z) const;
+        bool setBlock(int32_t x, int32_t y, int32_t z, Block block);
+        [[nodiscard]] Block getBlock(int32_t x, int32_t y, int32_t z) const;
 
         bool save(const std::string& filepath);
         bool load(const std::string& filepath);
-        void setDirty(const bool dirty) { m_isDirty = dirty; }
-        void setSaveDirty(const bool dirty) { m_isSaveDirty = dirty; }
-        [[nodiscard]] bool isDirty() const { return m_isDirty; }
-        [[nodiscard]] bool isSaveDirty() const { return m_isSaveDirty; }
+        void setDirty(bool dirty);
+        void setSaveDirty(bool dirty);
+        void setHighPriorityMesh(bool priority);
+        [[nodiscard]] bool isDirty() const;
+        [[nodiscard]] bool isSaveDirty() const;
+        [[nodiscard]] bool isHighPriorityMesh() const;
 
-        [[nodiscard]] bool hasValidAllocation() const { return m_vertexAllocation.valid && m_indexAllocation.valid; }
-        [[nodiscard]] uint32_t getVertexOffset() const { return m_vertexAllocation.offset; }
-        [[nodiscard]] uint32_t getIndexOffset() const { return m_indexAllocation.offset; }
+        void buildMesh();
+        void applyNewMesh();
+        [[nodiscard]] bool isMeshReady() const;
+
+        void setMeshing(bool m);
+        [[nodiscard]] bool isMeshing() const;
+        [[nodiscard]] uint32_t getIndexCount() const;
+
+        [[nodiscard]] bool hasValidAllocation() const;
+        [[nodiscard]] uint32_t getVertexOffset() const;
+        [[nodiscard]] uint32_t getIndexOffset() const;
 
     private:
-        [[nodiscard]] bool isFaceVisible(int x, int y, int z) const;
-        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int x, int y, int z, int faceIndex, Block block) const;
-
         glm::vec3 m_position;
+        std::array<std::weak_ptr<Chunk>, 6> m_neighbors; // X-, X+, Y-, Y+, Z-, Z+
+
+        std::array<Block, CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE> m_blocks{};
+        FastNoiseLite m_noise;
+
+        std::atomic<bool> m_isMeshing{false};
+        std::atomic<bool> m_meshReady{false};
+        bool m_isDirty          = false;
+        bool m_isSaveDirty      = false;
+        bool m_highPriorityMesh = false;
+
+        uint32_t m_indexCount    = 0u;
+        uint32_t m_newIndexCount = 0u;
 
         MegaBuffer* m_megaVertexBuffer;
         MegaBuffer* m_megaIndexBuffer;
-        BlockAllocation m_vertexAllocation;
-        BlockAllocation m_indexAllocation;
-
-        uint32_t m_indexCount = 0;
-
-        FastNoiseLite m_noise;
-        Block m_blocks[CHUNK_SIZE][CHUNK_SIZE][CHUNK_SIZE];
-        bool m_isDirty     = false;
-        bool m_isSaveDirty = false;
+        std::optional<BlockAllocation> m_vertexAllocation;
+        std::optional<BlockAllocation> m_indexAllocation;
+        std::optional<BlockAllocation> m_newVertexAllocation;
+        std::optional<BlockAllocation> m_newIndexAllocation;
     };
 }
 ```
 
 ---
 
-## 🔑 Kluczowe Metody i Ich Rola
+## 🔑 Kluczowe Elementy i Metody
 
-### 1. `void generateTerrain()`
-Odpowiada za generowanie wokseli wewnątrz chunku na podstawie biblioteki **FastNoiseLite**:
-* Oblicza globalne współrzędne w osiach $X$ i $Z$.
-* Pobiera wartość szumu $2D$ i mapuje ją na wysokość terenu (wysokość bazowa od 15 do 75 bloków).
-* Wypełnia trójwymiarową tablicę `m_blocks`: bloki na samej górze terenu jako `BlockType::Grass`, poniżej jako `BlockType::Dirt`, najgłębsze warstwy jako `BlockType::Stone`, a obszary powyżej wysokości terenu jako `BlockType::Air` (powietrze).
-* Ustawia flagi `m_isDirty = true` i `m_isSaveDirty = true`.
+### 1. Struktura danych blokowych (`1 B` na woksel, `std::mdspan`)
+* `Block` ma rozmiar **1 bajta** (wyłącznie `BlockType type`, bez zbędnych pól).
+* Wszystkie $32^3 = 32\ 768$ bloków przechowywane są ciągle w pamięci w `std::array<Block, 32768> m_blocks` (32 KB), a w metodach `generateTerrain()`, `setBlock()` i `getBlock()` indeksowane trójwymiarowo przez widok `std::mdspan<Block, std::extents<size_t, CHUNK_SIZE, CHUNK_SIZE, CHUNK_SIZE>>`.
 
-### 2. `void buildMesh()`
-Główna metoda budująca geometrię dla GPU:
-1. Jeśli chunk posiadał wcześniejszą alokację w globalnych buforach, zwalnia ją wywołując `m_megaVertexBuffer->free` i `m_megaIndexBuffer->free`.
-2. Uruchamia algorytm [[algorithms/Greedy_Meshing|Greedy Meshing]] w celu scalenia widocznych ścian voxelowych tego samego typu w minimalną liczbę prostokątów (quadów). Więcej w notatce **[[algorithms/Greedy_Meshing|Greedy_Meshing]]**.
-3. Jeśli liczba indeksów jest większa niż 0, prosi globalny [[api/MegaBuffer|MegaBuffer]] o nową alokację o odpowiednim rozmiarze w bajtach (oddzielnie dla wierzchołków i indeksów).
-4. Przesyła dane wierzchołków (`Vertex`) i indeksów (`uint32_t`) na GPU za pomocą [[api/MegaBuffer|MegaBuffer]]::upload.
+### 2. Sąsiedztwo (`m_neighbors`) i bezszwowy `getBlock()`
+* Tablica `std::array<std::weak_ptr<Chunk>, 6> m_neighbors` przechowuje słabe referencje do sąsiadów w kolejności `X-, X+, Y-, Y+, Z-, Z+` (zgodnej z `NEIGHBOR_DIRECTIONS` w [[api/WorldTypes|WorldTypes]]).
+* Gdy `getBlock(x, y, z)` otrzyma współrzędną poza przedziałem `[0, 31]`, blokuje (`lock()`) odpowiedniego sąsiada i odpytuje brzegowy blok po jego stronie (lub zwraca `BlockType::Air`, jeśli sąsiad nie istnieje). Dzięki temu [[algorithms/Greedy_Meshing|Greedy Meshing]] eliminuje niewidoczne ściany na granicach chunków.
+* `setBlock(x, y, z, block)` aktualizuje woksel w zakresie `[0, 31]` i jeśli typ uległ zmianie, ustawia `m_isDirty = true`, `m_isSaveDirty = true` oraz `m_highPriorityMesh = true`.
 
-### 3. `bool save(const std::string& filepath) / load(const std::string& filepath)`
-Realizuje zapis i odczyt z dysku. Zamiast surowego zrzutu pamięci wokseli, implementuje algorytm [[algorithms/Kompresja_RLE|RLE (Run-Length Encoding)]], co pozwala na drastyczne zmniejszenie rozmiaru plików zapisu terenu. Zobacz **[[algorithms/Kompresja_RLE|Kompresja_RLE]]**.
+### 3. `void generateTerrain()`
+Generuje teren za pomocą `FastNoiseLite` (`NoiseType_OpenSimplex2`, `frequency = 0.003f`), iterując po parach `(x, z)` przez `std::views::cartesian_product`. Mapuje wartość szumu na wysokość `terrainHeight` w przedziale `15..75` wokseli i wypełnia kolumnę: wierzch `Grass`, 3 warstwy `Dirt`, poniżej `Stone`, powyżej `Air`. Ustawia `m_isDirty = true` i `m_isSaveDirty = true`.
+
+### 4. Podwójne buforowanie siatki (`buildMesh()` → `applyNewMesh()`)
+* **`buildMesh()`** (wykonywana na wątku roboczym [[api/ThreadPool|ThreadPool]]): uruchamia [[algorithms/Greedy_Meshing|Greedy Meshing]], alokuje nowe bloki w `m_megaVertexBuffer` i `m_megaIndexBuffer` z użyciem `std::optional::and_then` oraz `std::span`, zapisuje je w `m_newVertexAllocation` / `m_newIndexAllocation` oraz `m_newIndexCount`, a na końcu ustawia atomową flagę `m_meshReady = true`.
+* **`applyNewMesh()`** (wykonywana w głównym wątku przez [[api/ChunkManager|ChunkManager]]): zwalnia stare alokacje `m_vertexAllocation` / `m_indexAllocation`, podmienia je na nowe, aktualizuje `m_indexCount` i resetuje `m_meshReady` oraz `m_isMeshing`.
+* **`~Chunk()`**: zwalnia aktywne alokacje `m_vertexAllocation` i `m_indexAllocation` z [[api/MegaBuffer|MegaBuffer]] (bezpiecznie wywoływany po 3-klatkowym opóźnieniu GC).
+
+### 5. `bool save(const std::string& filepath)` i `bool load(const std::string& filepath)`
+Zapisuje i odczytuje płaską tablicę `m_blocks` w formacie [[algorithms/Kompresja_RLE|RLE]] (`[BlockType (1 B)][count (4 B)]`). `save()` pomija zapis, jeśli `!m_isSaveDirty`.
 
 ---
 
-## 🔗 Relacje z innymi klasami skarbca
+## 🔗 Relacje z Innymi Klasami Skarbca
 
-* **[[api/MegaBuffer|MegaBuffer]]** — instancja chunku żąda alokacji pamięci na GPU i przesyła wierzchołki bezpośrednio do spakowanych buforów zarządzanych przez `MegaBuffer`.
-* **[[api/World|World]]** — świat przechowuje zbiór chunków i wywołuje ich generowanie, ładowanie z plików oraz budowanie siatki.
-* **[[api/VulkanContext|VulkanContext]]** — pobiera offsety i rozmiary wierszy z alokacji chunku w celu uzupełnienia struktur Multi-Draw Indirect (`VkDrawIndexedIndirectCommand`).
+* **[[api/ChunkManager|ChunkManager]]** — zarządza czasem życia chunków (`std::shared_ptr<Chunk>`), łączy sąsiadów (`setNeighbor`), kolejkuje `buildMesh()` i wywołuje `applyNewMesh()`.
+* **[[api/MegaBuffer|MegaBuffer]]** — dostarcza `std::optional<BlockAllocation>` dla geometrii wierzchołków i indeksów GPU.
+* **[[api/GpuCullingPass|GpuCullingPass]]** — odczytuje `getPosition()`, `getIndexCount()`, `hasValidAllocation()`, `getVertexOffset()` i `getIndexOffset()` do budowania komend indirect draw i AABB.
+* **[[algorithms/Greedy_Meshing|Greedy Meshing]]** oraz **[[algorithms/Kompresja_RLE|Kompresja RLE]]** — szczegółowy opis algorytmów zaimplementowanych w `Chunk.cpp`.

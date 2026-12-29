@@ -1,36 +1,43 @@
 # Algorytm Greedy Meshing
 
-Algorytm **Greedy Meshing** jest jedną z najważniejszych optymalizacji w silniku [[api/VoxelEngine|VoxelEngine]]. Odpowiada za scalanie sąsiednich ścian voxelów tego samego typu w większe prostokąty (quady). Pozwala to na dramatyczne zmniejszenie liczby wierzchołków i indeksów przesyłanych do pamięci GPU.
+Algorytm **Greedy Meshing** jest jedną z najważniejszych optymalizacji geometrii w silniku [[api/VoxelEngine|VoxelEngine]]. Odpowiada za scalanie sąsiadujących, widocznych ścian wokseli tego samego typu w maksymalne prostokąty (quady), co drastycznie redukuje liczbę wierzchołków i indeksów przechowywanych w [[api/MegaBuffer|MegaBuffer]] oraz przetwarzanych przez GPU (zarówno podczas rasteryzacji, jak i budowy struktur akceleracji Ray Tracingu w [[api/VoxelGIPass|VoxelGIPass]]).
 
-Implementacja tego algorytmu znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodzie [[api/Chunk|Chunk]]::buildMesh().
+Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodzie [[api/Chunk|Chunk]]::buildMesh().
 
 ---
 
 ## 💡 Koncepcja i Problematyka
 
-W najprostszym (naiwnym) rendererze voxelowym każdy sześcian reprezentowany jest przez 6 ścian, a każda ściana to 2 trójkąty (4 wierzchołki i 6 indeksów). Przy rozmiarze [[api/Chunk|chunku]] $64 \times 64 \times 64 = 262\ 144$ bloków, naiwne renderowanie mogłoby wygenerować ponad 3 miliony trójkątów na jeden [[api/Chunk|chunk]].
+W naiwnym rendererze wokselowym każdy stały blok ma 6 ścian (12 trójkątów, 24 wierzchołki, 36 indeksów). Przy rozmiarze [[api/Chunk|chunku]] $32 \times 32 \times 32 = 32\ 768$ wokseli naiwna geometria generowałaby setki tysięcy zbędnych trójkątów (w tym całkowicie niewidocznych ścian wewnętrznych).
 
 **Greedy Meshing** rozwiązuje ten problem w dwóch krokach:
-1. **Face Culling**: Ściany stykające się ze sobą bezpośrednio wewnątrz [[api/Chunk|chunku]] są niewidoczne, więc są pomijane.
-2. **Merging (Scalanie)**: Widoczne ściany leżące w tej samej płaszczyźnie i mające ten sam typ bloku są łączone w jeden duży prostokąt.
+1. **Face Culling (w tym międzychunkowy)**: Ściany stykające się z innymi blokami stałymi są pomijane. Dzięki referencjom `m_neighbors` (6 wskaźników `std::weak_ptr<Chunk>`) wywołanie `getBlock()` płynnie odpytuje sąsiednie chunki na granicach, eliminując ukryte ściany pomiędzy chunkami.
+2. **Scalanie (Merging)**: Widoczne ściany w tym samym plasterku, o tym samym typie bloku (`Block`) i tej samej orientacji (`backFace`), są łączone zachłannie w jeden większy prostokąt.
 
 ---
 
 ## 🛠️ Przebieg Algorytmu Krok po Kroku
 
-Algorytm przetwarza trójwymiarową przestrzeń wokseli w trzech głównych kierunkach (osiach $d \in \{0, 1, 2\}$, co odpowiada osiom $X, Y, Z$).
+Algorytm przetwarza przestrzeń $32 \times 32 \times 32$ osobno wzdłuż każdej z trzech osi głównych $d \in \{0, 1, 2\}$ ($X, Y, Z$).
 
-### Krok 1: Określenie osi pomocniczych
-Dla wybranego głównego kierunku $d$ (np. oś $X$), wyznaczane są dwie osie prostopadłe $u$ oraz $v$ przy użyciu arytmetyki modularnej:
+### Krok 1: Osie pomocnicze i struktura maski
+Dla głównej osi $d$ wyznaczane są dwie osie prostopadłe $u = (d + 1) \bmod 3$ oraz $v = (d + 2) \bmod 3$, a także wektor kroku $q$ (`q[d] = 1`). Maska plasterka to statyczna tablica $32 \times 32$ komórek `MaskCell`:
+
 ```cpp
-int u = (d + 1) % 3;
-int v = (d + 2) % 3;
-```
-Definiowany jest również wektor $q$ wskazujący sąsiedni blok w kierunku $d$ (np. $q = \{1, 0, 0\}$ dla $d=0$).
+struct MaskCell
+{
+    Block block;
+    bool backFace{};
 
-### Krok 2: Tworzenie Maski Plasterka (Slice Mask)
-Algorytm przesuwa się plaster po plastrze wzdłuż osi $d$ (od $x[d] = -1$ do $dim\_d$). W każdym plasterku tworzy dwuwymiarową maskę `mask` o wymiarach $dim\_u \times dim\_v$.
-Maska przechowuje informacje o tym, czy na granicy dwóch sąsiednich bloków istnieje widoczna ściana.
+    bool operator==(const MaskCell& other) const
+    {
+        return block == other.block && backFace == other.backFace;
+    }
+};
+```
+
+### Krok 2: Budowa maski plasterka (od `x[d] = -1` do `31`)
+Pętla zaczyna od `-1`, aby uwzględnić również zewnętrzną granicę chunku (porównanie sąsiada po ujemnej stronie z warstwą `0`). Dla każdej pozycji `(u, v)` porównywane są dwa sąsiednie bloki:
 
 ```cpp
 Block blockCurrent = getBlock(x[0], x[1], x[2]);
@@ -43,8 +50,8 @@ if (currentSolid != compareSolid)
 {
     bool isBackFace  = !currentSolid;
     mask[x[v]][x[u]] = {
-        .block = currentSolid ? blockCurrent : blockCompare, 
-        .backFace = isBackFace
+        .block    = currentSolid ? blockCurrent : blockCompare,
+        .backFace = isBackFace,
     };
 }
 else
@@ -53,44 +60,46 @@ else
 }
 ```
 
-### Krok 3: Generowanie Prostokątów z Maski
-Po obliczeniu maski dla danego plasterka, algorytm skanuje maskę wiersz po wierszu:
-1. Znajduje niepusty element maski `c` na pozycji `[j][i]`.
-2. **Skanowanie szerokości (`w`)**: Sprawdza, jak daleko w prawo (wzdłuż osi $u$) rozciągają się identyczne elementy maski:
-   ```cpp
-   for (w = 1; i + w < dim_u && mask[j][i + w] == c; ++w) {}
-   ```
-3. **Skanowanie wysokości (`h`)**: Sprawdza, jak głęboko w dół (wzdłuż osi $v$) można rozciągnąć ten pasek o szerokości `w`, tak aby wszystkie komórki w nowo powstałym prostokącie były identyczne z `c`:
-   ```cpp
-   bool done = false;
-   for (h = 1; j + h < dim_v; ++h) {
-       for (k = 0; k < w; ++k) {
-           if (mask[j + h][i + k] != c) { done = true; break; }
-       }
-       if (done) break;
-   }
-   ```
-4. **Tworzenie wierzchołków**: Gdy prostokąt o wymiarach `w` na `h` zostanie zdefiniowany, wyznaczane są współrzędne 4 wierzchołków (`v1`, `v2`, `v3`, `v4`) w przestrzeni 3D.
-5. **Czyszczenie maski**: Wyrenderowany obszar maski jest czyszczony (ustawiany na `BlockType::Air`), aby nie przetwarzać go ponownie:
-   ```cpp
-   for (l = 0; l < h; ++l) {
-       for (k = 0; k < w; ++k) {
-           mask[j + l][i + k] = {.block = BlockType::Air, .backFace = false};
-       }
-   }
-   ```
-6. Przesuwa indeks kolumny `i` o szerokość `w` i kontynuuje skanowanie.
+### Krok 3: Zachłanne rozszerzanie prostokątów (`w × h`)
+Algorytm skanuje maskę wiersz po wierszu (`j` wzdłuż `v`, `i` wzdłuż `u`):
+1. Dla niepustej komórki `c = mask[j][i]` wyznacza maksymalną szerokość `w` identycznych komórek w prawo.
+2. Następnie wyznacza maksymalną wysokość `h`, sprawdzając, czy cały pasek o szerokości `w` w kolejnym wierszu `j + h` jest równy `c`.
+3. Oblicza 4 wierzchołki `v1, v2, v3, v4` (przesunięte o `m_position` chunku) i wyznacza kierunek ściany `faceIndex`.
+4. Nakłada bazowy kolor typu bloku oraz **kierunkowe cieniowanie ścian** (proste pseudo-oświetlenie wzmacniające czytelność geometrii):
+   * Ściany `Front` / `Back` (`faceIndex == 0 || 1`): mnożnik **`0.8f`**
+   * Ściany `Left` / `Right` (`faceIndex == 2 || 3`): mnożnik **`0.6f`**
+   * Ściana dolna `Bottom` (`faceIndex == 5`): mnożnik **`0.4f`**
+   * Ściana górna `Top` (`faceIndex == 4`): mnożnik **`1.0f`** (bez przyciemnienia)
+5. **Kolejność wierzchołków (Winding Order)**: Dla zachowania spójnego kierunku normalnych i poprawnego Back-Face Cullingu, kolejność wierzchołków jest odwracana dla ścian `backFace`:
+   * `!c.backFace`: `v1, v2, v3, v4`
+   * `c.backFace`: `v1, v4, v3, v2`
+   Indeksy dwóch trójkątów to zawsze `{0, 1, 2, 2, 3, 0}` względem `startIndex`.
+6. Czyści przetworzony prostokąt `w × h` w masce (ustawia `BlockType::Air`) i przesuwa `i += w`.
 
 ---
 
-## 📈 Wydajność algorytmu w liczbach
+## 🔄 Podwójne Buforowanie Alokacji (`buildMesh` → `applyNewMesh`)
 
-Na podstawie pomiarów wydajności w [[api/VoxelEngine|VoxelEngine]], [[algorithms/Greedy_Meshing|Greedy Meshing]] redukuje dane geometryczne w następujący sposób:
+Ponieważ `buildMesh()` wykonuje się asynchronicznie na wątkach [[api/ThreadPool|ThreadPool]], nie może zwalniać aktualnie renderowanych bloków pamięci w [[api/MegaBuffer|MegaBuffer]]. Zamiast tego:
+1. `buildMesh()` alokuje **nowe** obszary w `m_newVertexAllocation` i `m_newIndexAllocation` (używając C++23 `std::optional::and_then` i `std::span`), kopiuje dane na GPU i ustawia atomową flagę `m_meshReady = true`.
+2. W wątku głównym [[api/ChunkManager|ChunkManager]]::processMeshingAndReadyChunks() wykrywa gotowość i wywołuje `Chunk::applyNewMesh()`, które zwalnia stare alokacje, podmienia wskaźniki na nowe oraz zeruje `m_meshReady` i `m_isMeshing`.
 
-* **Płaski teren wokselowy (64x64x64)**:
-  * Naiwna siatka: ok. **150 000** trójkątów.
-  * Zastosowanie [[algorithms/Greedy_Meshing|Greedy Meshing]]: ok. **12 000** trójkątów (redukcja o **92%**).
-* **Zalety**:
-  * Znacznie niższe zużycie pamięci VRAM GPU.
-  * Mniej danych wierzchołków do przesłania przez magistralę PCIe.
-  * Lepsza wydajność bufora głębokości (Early-Z) dzięki zredukowanej liczbie prymitywów.
+> [!NOTE]
+> Struktura `Vertex` zajmuje jedynie **24 bajty** (`pos` + `color`, bez przechowywania normalnych w buforze wierzchołków — normalne powierzchniowe są rekonstruowane w fragment shaderze przez `dFdxFine`/`dFdyFine`).
+
+---
+
+## 📈 Zysk Wydajnościowy
+
+Dla typowego chunku powierzchniowego $32 \times 32 \times 32$:
+* Liczba wierzchołków i trójkątów spada zazwyczaj o **85% – 95%** względem naiwnego face cullingu (dla płaskich połaci trawy czy kamienia setki bloków redukują się do pojedynczego quada).
+* Mniejsza liczba trójkątów przyspiesza nie tylko rasteryzację w `SceneHDRPass`, ale także budowanie sprzętowych struktur Triangle BLAS w [[api/VoxelGIPass|VoxelGIPass]] oraz zmniejsza zużycie pamięci [[api/MegaBuffer|MegaBuffer]].
+
+---
+
+## 🔗 Powiązane Dokumenty
+
+* [[api/Chunk|Chunk]] — pełna dokumentacja klasy zawierającej implementację `buildMesh()`.
+* [[api/ChunkManager|ChunkManager]] — kolejkowanie i priorytetyzacja przebudowy siatek (`0` vs `50`).
+* [[api/MegaBuffer|MegaBuffer]] — współdzielony bufor wierzchołków i indeksów GPU.
+* [[03_System_Swiata_i_Chunki|System Świata i Chunki]] — przegląd architektury świata.

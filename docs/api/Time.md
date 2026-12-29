@@ -1,8 +1,8 @@
 # Klasa Time
 
-Klasa **`Time`** to pomocnicza, w pełni statyczna klasa użytkowa (utility class) odpowiedzialna za precyzyjne śledzenie czasu rzeczywistego w silniku. Oblicza czas trwania pojedynczej klatki (Delta Time) oraz całkowity czas działania aplikacji od momentu jej uruchomienia, bazując na standardowej bibliotece `<chrono>`.
+Klasa **`voxl::Time`** to w pełni statyczna, **nagłówkowa (header-only)** klasa użytkowa odpowiedzialna za precyzyjny pomiar czasu rzeczywistego w silniku. Wykorzystuje `std::chrono::high_resolution_clock` do obliczania czasu trwania ostatniej klatki (`deltaTime`) oraz czasu całkowitego działania od ostatniego wywołania `init()`.
 
-Definicja klasy znajduje się w nagłówku [Time.h](../../src/core/Time.h).
+Pełna definicja i implementacja inline klasy znajdują się w pliku [Time.h](../../src/core/Time.h).
 
 ---
 
@@ -14,11 +14,24 @@ namespace voxl
     class Time
     {
     public:
-        static void init();
-        static void tick();
+        static void init()
+        {
+            s_startTime = std::chrono::high_resolution_clock::now();
+            s_lastTime  = s_startTime;
+        }
 
-        [[nodiscard]] static float getDeltaTime();
-        [[nodiscard]] static float getTime();
+        static void tick()
+        {
+            const auto currentTime = std::chrono::high_resolution_clock::now();
+
+            s_deltaTime = std::chrono::duration<float>(currentTime - s_lastTime).count();
+            s_lastTime  = currentTime;
+
+            s_time = std::chrono::duration<float>(currentTime - s_startTime).count();
+        }
+
+        [[nodiscard]] static float getDeltaTime() { return s_deltaTime; }
+        [[nodiscard]] static float getTime() { return s_time; }
 
     private:
         inline static std::chrono::time_point<std::chrono::high_resolution_clock> s_startTime;
@@ -34,20 +47,24 @@ namespace voxl
 ## 🔑 Kluczowe Metody i Ich Rola
 
 ### 1. `static void init()`
-Metoda wywoływana jednorazowo podczas uruchamiania pętli głównej silnika w [[api/VoxelEngine|VoxelEngine]]. Ustala punkt początkowy czasu gry (`s_startTime`) oraz czas ostatniej klatki (`s_lastTime`) na bieżący moment pobrany z zegara wysokiej rozdzielczości `std::chrono::high_resolution_clock`.
+Ustawia oba znaczniki czasowe (`s_startTime` oraz `s_lastTime`) na bieżący moment z zegara wysokiej rozdzielczości. W [[api/VoxelEngine|VoxelEngine]]::mainLoop() jest wywoływana **w trzech sytuacjach**:
+1. Na starcie pętli głównej `mainLoop()`.
+2. Po powrocie z minimalizacji okna lub okluzji swapchaina (po `glfwWaitEvents()` i `onResize()`), aby uniknąć gigantycznego skoku `deltaTime` po wielosekundowej pauzie.
+3. Bezpośrednio po zmianie świata (`switchWorld()`), aby czas ładowania zapisu nie zakłócił ruchu kamery i timerów w pierwszej klatce nowego świata.
 
 ### 2. `static void tick()`
-Metoda wywoływana na początku każdej klatki w głównej pętli renderowania. Pobiera aktualny punkt czasowy, oblicza czas, jaki upłynął od poprzedniego wywołania (`s_deltaTime`), i przypisuje go jako zmiennoprzecinkową wartość w sekundach. Aktualizuje również całkowity czas trwania silnika (`s_time`).
+Wywoływana na początku każdej aktywnej klatki w `VoxelEngine::mainLoop()`. Aktualizuje `s_deltaTime` (różnica od `s_lastTime` w sekundach) oraz `s_time` (czas od `s_startTime` w sekundach).
 
 ### 3. `static float getDeltaTime()`
-Zwraca czas (w sekundach) trwania ostatniej klatki. Służy do uniezależnienia prędkości wykonywania fizyki, ruchów kamery (np. w [[api/Camera|Camera]]) oraz działania liczników (np. opóźnienia niszczenia/budowania bloków) od liczby klatek na sekundę (FPS).
+Zwraca czas trwania poprzedniej klatki w sekundach (`float`). Napędza ruch [[api/Camera|kamery]], cykl dnia/nocy w [[api/RenderSettings|RenderSettings]], licznik `m_clickCooldown`, timer aktualizacji chunków w [[api/World|World]] oraz wykres CPU Frame Time.
 
 ### 4. `static float getTime()`
-Zwraca czas (w sekundach) działania silnika od momentu wywołania metody `init()`. Zapewnia monotoniczny zegar wykorzystywany w logice gry i profilowaniu.
+Zwraca całkowity czas w sekundach od ostatniego wywołania `Time::init()`.
 
 ---
 
 ## 🔗 Relacje z innymi klasami skarbca
 
-* **[[api/VoxelEngine|VoxelEngine]]** — główna klasa inicjalizuje obiekt `Time` na starcie pętli i wywołuje `Time::tick()` na początku każdej klatki, synchronizując aktualizację stanów silnika.
-* **[[api/Camera|Camera]]** — wykorzystuje `Time::getDeltaTime()` do skalowania prędkości poruszania się kamery, zapobiegając przyspieszeniu/spowolnieniu ruchu przy zmiennym FPS.
+- **[[api/VoxelEngine|VoxelEngine]]** — wywołuje `Time::init()` oraz `Time::tick()` i przekazuje `Time::getDeltaTime()` do pozostałych podsystemów.
+- **[[api/Camera|Camera]]** — wykorzystuje `deltaTime` do niezależnego od FPS skalowania prędkości ruchu (`m_movementSpeed * deltaTime`).
+- **[[api/World|World]]** — używa `deltaTime` do interwału streamowania chunków (`CHUNK_UPDATE_INTERVAL`).

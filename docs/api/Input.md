@@ -1,50 +1,62 @@
 # System Obsługi Wejścia (`voxl::Input`, `voxl::ActionManager`)
 
-System obsługi wejścia w silniku odpowiada za przechwytywanie zdarzeń z klawiatury i myszy oraz ich mapowanie na logiczne akcje gry. Składa się z niskopoziomowego odpytywania stanu urządzeń (Singleton `Input`) oraz wysokopoziomowego menedżera akcji (`ActionManager`).
+System obsługi wejścia odpowiada za niskopoziomowe odpytywanie stanu klawiatury i myszy (`Input` / `GLFWInput`), definiowanie silnie typowanych kodów sprzętowych (`KeyCode`, `MouseCode`) oraz mapowanie ich na logiczne akcje gry (`InputAction`, `ActionManager`).
 
-Definicje systemu znajdują się w katalogu [src/input/](../../src/input/):
-* [Input.h](../../src/input/Input.h) oraz [GLFWInput.h](../../src/input/GLFWInput.h) / [GLFWInput.cpp](../../src/input/GLFWInput.cpp) – warstwa sprzętowa.
-* [InputCodes.h](../../src/input/InputCodes.h) – kody klawiszy i przycisków myszy.
-* [InputAction.h](../../src/input/InputAction.h) – definicja logicznych akcji.
-* [ActionManager.h](../../src/input/ActionManager.h) / [ActionManager.cpp](../../src/input/ActionManager.cpp) – mapowanie i weryfikacja akcji.
+Pliki źródłowe w katalogu `src/input/`:
+- [InputCodes.h](../../src/input/InputCodes.h) — silnie typowane kody klawiszy i przycisków myszy.
+- [InputAction.h](../../src/input/InputAction.h) — wyliczenie logicznych akcji gry.
+- [Input.h](../../src/input/Input.h) — abstrakcyjny interfejs statyczny.
+- [GLFWInput.h](../../src/input/GLFWInput.h) / [GLFWInput.cpp](../../src/input/GLFWInput.cpp) — konkretna implementacja `final` oparta na GLFW.
+- [ActionManager.h](../../src/input/ActionManager.h) / [ActionManager.cpp](../../src/input/ActionManager.cpp) — mapowanie `InputAction` na `std::variant<KeyCode, MouseCode>`.
 
 ---
 
-## ⌨️ Kody Wejścia (`KeyCode`, `MouseCode`)
+## ⌨️ Kody Wejścia (`InputCodes.h`)
 
-Silnik definiuje silnie typowane typy wyliczeniowe (enum class) dla klawiatury oraz myszy:
+Wszystkie kody wejścia są zdefiniowane jako silnie typowane `enum class` o jawnie dobranym typie bazowym:
 
 ```cpp
 namespace voxl
 {
-    enum class KeyCode : uint32_t
+    enum class MouseCode : uint8_t
     {
-        Space        = 32,
-        A            = 65,
-        // ... (kody klawiszy klawiatury zgodne z GLFW)
-        LeftShift    = 340,
-        LeftControl  = 341,
-        Escape       = 256,
-        Tab          = 258
+        Button1 = 0u,
+        Button2 = 1u,
+        Button3 = 2u,
+        Button4 = 3u,
+        Button5 = 4u,
+        Button6 = 5u,
+        Button7 = 6u,
+        Button8 = 7u,
+        Last    = Button8,
+        Left    = Button1, // 0
+        Right   = Button2, // 1
+        Middle  = Button3  // 2
     };
 
-    enum class MouseCode : uint32_t
+    enum class KeyCode : uint16_t
     {
-        Left   = 1,
-        Right  = 2,
-        Middle = 3
-        // ...
+        Space        = 32u,
+        A            = 65u,
+        // ... (pełny zestaw klawiszy zgodny z glfw3.h: D0..D9, A..Z, F1..F25, KP_0..KP_Equal)
+        Escape       = 256u,
+        Enter        = 257u,
+        Tab          = 258u,
+        LeftShift    = 340u,
+        LeftControl  = 341u,
+        LeftAlt      = 342u,
+        Menu         = 348u
     };
 }
 ```
 
 ---
 
-## 🏗️ Odpytywanie Stanu Sprzętowego (`Input`, `GLFWInput`)
+## 🏗️ Abstrakcja Sprzętowa (`Input`, `GLFWInput`)
 
-Klasa bazowa **`Input`** definiuje interfejs do sprawdzania surowego stanu klawiszy i myszy. Działa jako statyczny singleton (`s_instance`).
+### Klasa bazowa `Input` (`Input.h`)
+Klasa `Input` nie pozwala na kopiowanie ani przenoszenie i udostępnia statyczny interfejs delegujący wywołania do globalnej instancji `s_instance`:
 
-### Definicja interfejsu (`Input.h`)
 ```cpp
 namespace voxl
 {
@@ -52,16 +64,20 @@ namespace voxl
     {
     public:
         Input()                        = default;
+        Input(const Input&)            = delete;
+        Input& operator=(const Input&) = delete;
+        Input(Input&&)                 = delete;
+        Input& operator=(Input&&)      = delete;
         virtual ~Input()               = default;
 
-        inline static bool isKeyPressed(KeyCode keyCode) { return s_instance->isKeyPressedImpl(keyCode); }
-        inline static bool isMouseButtonPressed(MouseCode mouseCode) { return s_instance->isMouseButtonPressedImpl(mouseCode); }
-        inline static glm::vec2 getMousePosition() { return s_instance->getMousePositionImpl(); }
+        static bool isKeyPressed(KeyCode keyCode) { return s_instance->isKeyPressedImpl(keyCode); }
+        static bool isMouseButtonPressed(MouseCode mouseCode) { return s_instance->isMouseButtonPressedImpl(mouseCode); }
+        static glm::vec2 getMousePosition() { return s_instance->getMousePositionImpl(); }
 
     protected:
-        virtual bool isKeyPressedImpl(KeyCode keycode) const = 0;
-        virtual bool isMouseButtonPressedImpl(MouseCode button) const = 0;
-        virtual glm::vec2 getMousePositionImpl() const = 0;
+        [[nodiscard]] virtual bool isKeyPressedImpl(KeyCode keycode) const          = 0;
+        [[nodiscard]] virtual bool isMouseButtonPressedImpl(MouseCode button) const = 0;
+        [[nodiscard]] virtual glm::vec2 getMousePositionImpl() const                = 0;
 
     public:
         static Input* s_instance;
@@ -69,22 +85,27 @@ namespace voxl
 }
 ```
 
-### Implementacja GLFW (`GLFWInput.cpp`)
-Platformowa implementacja `GLFWInput` implementuje metody wirtualne, odpytując bezpośrednio bibliotekę GLFW:
-```cpp
-namespace voxl
-{
-    bool GLFWInput::isKeyPressedImpl(KeyCode keycode) const
-    {
-        auto state = glfwGetKey(m_window, static_cast<int32_t>(keycode));
-        return state == GLFW_PRESS || state == GLFW_REPEAT;
-    }
+### Implementacja `GLFWInput final` (`GLFWInput.h` / `GLFWInput.cpp`)
+Konstruktor `explicit GLFWInput(GLFWwindow* window)` przypisuje `s_instance = this`. Konwersja `enum class` na `int` wymagany przez API GLFW korzysta z funkcji C++23 **`std::to_underlying`**:
 
-    bool GLFWInput::isMouseButtonPressedImpl(MouseCode button) const
-    {
-        auto state = glfwGetMouseButton(m_window, static_cast<int32_t>(button));
-        return state == GLFW_PRESS;
-    }
+```cpp
+bool GLFWInput::isKeyPressedImpl(KeyCode keyCode) const
+{
+    const auto state = glfwGetKey(m_window, std::to_underlying(keyCode));
+    return state == GLFW_PRESS || state == GLFW_REPEAT;
+}
+
+bool GLFWInput::isMouseButtonPressedImpl(MouseCode mouseCode) const
+{
+    const auto state = glfwGetMouseButton(m_window, std::to_underlying(mouseCode));
+    return state == GLFW_PRESS;
+}
+
+glm::vec2 GLFWInput::getMousePositionImpl() const
+{
+    double x_pos, y_pos;
+    glfwGetCursorPos(m_window, &x_pos, &y_pos);
+    return {static_cast<float>(x_pos), static_cast<float>(y_pos)};
 }
 ```
 
@@ -92,13 +113,11 @@ namespace voxl
 
 ## 🎯 System Akcji (`InputAction`, `ActionManager`)
 
-Aby uniezależnić logikę gry (np. ruch kamery) od konkretnych fizycznych klawiszy, silnik definiuje pojęcie **akcji wejściowych**.
-
-### Definicja Akcji (`InputAction.h`)
+### Wyliczenie akcji (`InputAction.h`)
 ```cpp
 namespace voxl
 {
-    enum class InputAction : uint32_t
+    enum class InputAction : uint8_t
     {
         MoveForward,
         MoveBackward,
@@ -114,8 +133,8 @@ namespace voxl
 }
 ```
 
-### Menedżer Akcji (`ActionManager`)
-Klasa `ActionManager` odpowiada za przypisywanie fizycznych kodów klawiszy do akcji oraz weryfikację, czy dana akcja jest wciśnięta. Akcja może być przypisana do typu `KeyCode` lub `MouseCode` (za pomocą typu `std::variant`).
+### Menedżer Akcji (`ActionManager.h` / `ActionManager.cpp`)
+Każda akcja może mieć przypisaną dowolną liczbę powiązań `InputBinding = std::variant<KeyCode, MouseCode>`. Klasa nie pozwala na kopiowanie, ale wspiera przenoszenie (`= default`):
 
 ```cpp
 namespace voxl
@@ -125,10 +144,18 @@ namespace voxl
     class ActionManager
     {
     public:
+        ActionManager()  = default;
+        ~ActionManager() = default;
+
+        ActionManager(const ActionManager&)                = delete;
+        ActionManager& operator=(const ActionManager&)     = delete;
+        ActionManager(ActionManager&&) noexcept            = default;
+        ActionManager& operator=(ActionManager&&) noexcept = default;
+
         void bindAction(InputAction action, InputBinding binding);
         void clearAction(InputAction action);
-        
-        bool isActionPressed(InputAction action) const;
+
+        [[nodiscard]] bool isActionPressed(InputAction action) const;
 
     private:
         std::unordered_map<InputAction, std::vector<InputBinding>> m_actionMap;
@@ -136,31 +163,15 @@ namespace voxl
 }
 ```
 
-Implementacja `isActionPressed` sprawdza wszystkie powiązane klawisze/przyciski dla danej akcji:
-```cpp
-bool ActionManager::isActionPressed(InputAction action) const
-{
-    auto it = m_actionMap.find(action);
-    if (it == m_actionMap.end()) return false;
-
-    return std::ranges::any_of(it->second, [](const InputBinding& binding)
-    {
-        if (std::holds_alternative<KeyCode>(binding))
-        {
-            return Input::isKeyPressed(std::get<KeyCode>(binding));
-        }
-        if (std::holds_alternative<MouseCode>(binding))
-        {
-            return Input::isMouseButtonPressed(std::get<MouseCode>(binding));
-        }
-        return false;
-    });
-}
-```
+- `bindAction(action, binding)` — dopisuje nowe powiązanie do wektora `m_actionMap[action]`.
+- `clearAction(action)` — usuwa wszystkie powiązania przypisane do danej akcji.
+- `isActionPressed(action)` — używa `std::ranges::any_of`, sprawdzając wariant za pomocą `std::holds_alternative` i `std::get` oraz delegując do `Input::isKeyPressed()` lub `Input::isMouseButtonPressed()`.
 
 ---
 
 ## 🔗 Relacje z innymi klasami skarbca
 
-* **[[api/VoxelEngine|VoxelEngine]]** — inicjalizuje instancję `GLFWInput` i rejestruje domyślne powiązania akcji (np. `bindAction(InputAction::MoveForward, KeyCode::W)`).
-* **[[api/Camera|Camera]]** — pobiera referencję do `ActionManager` i sprawdza stany akcji ruchowych (`MoveForward`, `MoveLeft` itd.) zamiast bezpośrednio odpytywać stan klawiatury.
+- **[[04_System_Wejscia|System Wejścia i Interakcja]]** — opis architektury, tabeli sterowania i obsługi cooldownu interakcji.
+- **[[api/VoxelEngine|VoxelEngine]]** — tworzy `GLFWInput`, rejestruje domyślne powiązania w `ActionManager` i obsługuje akcje `Exit`, `ToggleCursor`, `Interact` oraz `SecondaryInteract`.
+- **[[api/Camera|Camera]]** — odpytuje `ActionManager` o akcje ruchowe oraz `Input::getMousePosition()` do obrotu myszą.
+- **[[api/Window|Window]]** — dostarcza uchwyt `GLFWwindow*` wymagany przez `GLFWInput`.

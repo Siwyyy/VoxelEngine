@@ -1,6 +1,6 @@
 # Klasa Camera
 
-Klasa **`voxl::Camera`** reprezentuje wirtualnego obserwatora w trójwymiarowej przestrzeni gry, pełniąc jednocześnie rolę gracza. Wylicza macierz widoku (View Matrix) dla renderera oraz zarządza ruchem na podstawie akcji wejściowych.
+Klasa **`voxl::Camera`** reprezentuje obserwatora pierwszoosobowego w trójwymiarowej przestrzeni świata gry. Zarządza ruchem na podstawie akcji z [[api/Input|ActionManager]], obrotem na podstawie pozycji myszy z [[api/Input|Input]] oraz generuje macierz widoku (`glm::mat4`) dla [[api/Renderer|Renderer]].
 
 Definicja klasy znajduje się w pliku [Camera.h](../../src/core/Camera.h), a jej implementacja w [Camera.cpp](../../src/core/Camera.cpp).
 
@@ -23,6 +23,7 @@ namespace voxl
         [[nodiscard]] glm::vec3 getFront() const { return m_front; }
         [[nodiscard]] float getYaw() const { return m_yaw; }
         [[nodiscard]] float getPitch() const { return m_pitch; }
+
         void setPosition(const glm::vec3& pos) { m_position = pos; }
 
         void setRotation(const float yaw, const float pitch)
@@ -32,7 +33,10 @@ namespace voxl
             updateCameraVectors();
         }
 
-        void resetMouse() { m_firstMouse = true; }
+        void resetMouse()
+        {
+            m_firstMouse = true;
+        }
 
     private:
         void updateCameraVectors();
@@ -48,7 +52,7 @@ namespace voxl
         float m_yaw;
         float m_pitch;
 
-        float m_movementSpeed    = 1.4f; // 1.4 m/s (szybkość chodu)
+        float m_movementSpeed    = 4.0f;
         float m_mouseSensitivity = 0.1f;
 
         bool m_firstMouse = true;
@@ -63,26 +67,23 @@ namespace voxl
 ## 🔑 Kluczowe Metody i Ich Rola
 
 ### 1. `void update(float deltaTime)`
-Aktualizuje pozycję kamery oraz jej obrót w każdej klatce:
-* **Ruch**: Odpytuje referencję do `ActionManager` o stany powiązanych akcji ruchowych (`MoveForward`, `MoveBackward`, `MoveLeft`, `MoveRight`, `MoveUp`, `MoveDown`):
-  * Akcja `MoveForward` / `MoveBackward` przesuwa kamerę do przodu/tyłu wzdłuż wektora patrzenia.
-  * Akcja `MoveLeft` / `MoveRight` przesuwa kamerę na boki.
-  * Akcja `MoveUp` / `MoveDown` przesuwa kamerę pionowo w osi świata.
-* **Obroty**: Odpytuje bezpośrednio `Input::getMousePosition()`, wylicza przesunięcie kursora myszy od poprzedniej klatki i modyfikuje kąty Yaw oraz Pitch (ograniczony do zakresu $[-89^\circ, 89^\circ]$). Po aktualizacji kątów wywoływana jest metoda `updateCameraVectors()`.
+Aktualizuje pozycję i orientację kamery w bieżącej klatce:
+- **Ruch poziomy i pionowy** (`velocity = m_movementSpeed * deltaTime`, domyślnie `m_movementSpeed = 4.0f` m/s):
+  - `MoveForward` / `MoveBackward` poruszają kamerę wyłącznie po **poziomej płaszczyźnie XZ** z użyciem płaskiego wektora `flatFront = glm::vec3(cos(yawRad), 0.0f, sin(yawRad))` — patrzenie w górę lub w dół nie zmienia wysokości lotu przy wciskaniu W/S.
+  - `MoveLeft` / `MoveRight` przesuwają kamerę wzdłuż lokalnego wektora `m_right` (strafe).
+  - `MoveUp` / `MoveDown` przesuwają kamerę pionowo wzdłuż wektora `m_worldUp`.
+- **Obrót myszką**:
+  - Odczytuje pozycję kursora z `Input::getMousePosition()`.
+  - Przy `m_firstMouse == true` inicjalizuje `m_lastX` / `m_lastY` bez zmiany kątów.
+  - Skaluje przesunięcie przez `m_mouseSensitivity = 0.1f` (z odwróconą osią Y okna), aktualizuje `m_yaw` i `m_pitch`, ogranicza `m_pitch` za pomocą `std::clamp(m_pitch, -89.0f, 89.0f)` i przelicza wektory w `updateCameraVectors()`.
 
 ### 2. `void updateCameraVectors()`
-Wylicza wektory kierunków lokalnych kamery na podstawie aktualnych kątów Yaw i Pitch:
-* Wektor patrzenia (`m_front`):
-  $$Front_x = \cos(\text{Yaw}) \cdot \cos(\text{Pitch})$$
-  $$Front_y = \sin(\text{Pitch})$$
-  $$Front_z = \sin(\text{Yaw}) \cdot \cos(\text{Pitch})$$
-* Lokalny wektor w prawo (`m_right`):
-  $$\vec{Right} = \text{normalize}(\vec{Front} \times \vec{WorldUp})$$
-* Lokalny wektor w górę (`m_up`):
-  $$\vec{Up} = \text{normalize}(\vec{Right} \times \vec{Front})$$
+Przelicza znormalizowaną ortonormalną bazę kierunków kamery na podstawie `m_yaw` i `m_pitch`:
+$$Front_x = \cos(\text{Yaw}) \cdot \cos(\text{Pitch}), \quad Front_y = \sin(\text{Pitch}), \quad Front_z = \sin(\text{Yaw}) \cdot \cos(\text{Pitch})$$
+$$\vec{Right} = \text{normalize}(\vec{Front} \times \vec{WorldUp}), \quad \vec{Up} = \text{normalize}(\vec{Right} \times \vec{Front})$$
 
 ### 3. `glm::mat4 getViewMatrix() const`
-Zwraca macierz widoku ($ViewMatrix$) wyliczoną na podstawie aktualnej pozycji i wektorów kierunku za pomocą funkcji `glm::lookAt`:
+Wylicza na bieżąco macierz widoku bez jej cache'owania w polu klasy:
 ```cpp
 glm::mat4 Camera::getViewMatrix() const
 {
@@ -90,11 +91,14 @@ glm::mat4 Camera::getViewMatrix() const
 }
 ```
 
+### 4. `void resetMouse()`
+Ustawia `m_firstMouse = true`. Wywoływane przez [[api/VoxelEngine|VoxelEngine]] przy przełączaniu trybu kursora klawiszem `Tab`, aby powrót z menu ImGui do trybu gry nie powodował gwałtownego obrotu kamery.
+
 ---
 
 ## 🔗 Relacje z innymi klasami skarbca
 
-* **[[api/Input|Input]] / [[api/Input|ActionManager]]** — Klasa pobiera pozycję myszy z singletonu `Input`, a ruchy postaci weryfikuje poprzez powiązania w przekazanym obiekcie `ActionManager`.
-* **[[api/VoxelEngine|VoxelEngine]]** — Pętla główna wywołuje `Camera::update` w każdej klatce i przekazuje macierz widoku do renderera.
-* **[[api/Frustum|Frustum]]** — Płaszczyzny bryły widoku są generowane na podstawie macierzy widoku-projekcji, która korzysta z macierzy widoku kamery.
-* **[[algorithms/Raycasting_DDA|Raycasting DDA]]** — Pozycja kamery i wektor patrzenia (`m_front`) definiują początek i kierunek promienia interakcji gracza z wokselami w świecie.
+- **[[api/Input|Input]] / [[api/Input|ActionManager]]** — kamera pobiera pozycję kursora z `Input::getMousePosition()` oraz stany akcji ruchowych z `ActionManager`.
+- **[[api/VoxelEngine|VoxelEngine]]** — aktualizuje kamerę gdy kursor jest zablokowany, serializuje jej stan w `player.dat` i przekazuje `getViewMatrix()` do [[api/Renderer|Renderer]].
+- **[[api/Frustum|Frustum]]** — macierz widoku kamery współtworzy macierz `VP`, z której wyodrębniane są płaszczyzny bryły widoku.
+- **[[api/VoxelRaycaster|VoxelRaycaster]]** — `getPosition()` i `getFront()` definiują promień w algorytmie [[algorithms/Raycasting_DDA|Raycasting DDA]].

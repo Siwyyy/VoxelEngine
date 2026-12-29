@@ -1,6 +1,6 @@
 # Klasa Frustum
 
-Klasa **`Frustum`** reprezentuje bryłę ostrosłupa ściętego widoku kamery. Służy do przeprowadzania testów widoczności [[api/Chunk|chunków]] w przestrzeni trójwymiarowej świata gry, co zapobiega wysyłaniu niewidocznych geometrii do GPU.
+Klasa **`voxl::Frustum`** reprezentuje bryłę ostrosłupa ściętego widoku kamery (6 znormalizowanych płaszczyzn). Służy jako źródło płaszczyzn widoczności przekazywanych do GPU Compute Cullingu w [[api/GpuCullingPass|GpuCullingPass]], a także udostępnia test kolizji AABB po stronie CPU (używany jako fallback).
 
 Definicja klasy znajduje się w pliku [Frustum.h](../../src/core/Frustum.h), a jej implementacja w [Frustum.cpp](../../src/core/Frustum.cpp).
 
@@ -18,12 +18,12 @@ namespace voxl
 
         Plane() = default;
 
-        Plane(const glm::vec4& p)
+        explicit Plane(const glm::vec4& p)
         {
             normal        = glm::vec3(p);
             const float l = glm::length(normal);
-            normal        /= l;
-            distance      = p.w / l;
+            normal /= l;
+            distance = p.w / l;
         }
     };
 
@@ -35,6 +35,7 @@ namespace voxl
 
         void extractPlanes(const glm::mat4& vpMatrix);
         [[nodiscard]] bool intersectsAABB(const glm::vec3& minAABB, const glm::vec3& maxAABB) const;
+        [[nodiscard]] const std::array<Plane, 6>& getPlanes() const { return m_planes; }
 
     private:
         std::array<Plane, 6> m_planes;
@@ -46,22 +47,29 @@ namespace voxl
 
 ## 🔑 Kluczowe Metody i Ich Rola
 
-### 1. `Plane(const glm::vec4& p)`
-Konstruktor struktury płaszczyzny. Przyjmuje współczynniki płaszczyzny w postaci wektora 4D $(A, B, C, D)$, wylicza długość wektora normalnego ($l = \sqrt{A^2+B^2+C^2}$), a następnie normalizuje wektor normalny $\vec{n} = (A/l, B/l, C/l)$ i dzieli odległość $distance = D/l$. Znormalizowanie ułatwia obliczanie odległości w teście kolizji.
+### 1. `explicit Plane(const glm::vec4& p)`
+Konstruktor jawny struktury płaszczyzny. Przyjmuje współczynniki równania płaszczyzny $(A, B, C, D)$, oblicza długość wektora normalnego $l = \sqrt{A^2 + B^2 + C^2}$, a następnie normalizuje `normal` oraz `distance = p.w / l`. Normalizacja gwarantuje, że iloczyn skalarny `dot(normal, point) + distance` odpowiada bezpośrednio podpisanej odległości punktu od płaszczyzny.
 
 ### 2. `void extractPlanes(const glm::mat4& vpMatrix)`
-Wyodrębnia 6 płaszczyzn ograniczających bryłę widoku na podstawie macierzy widoku-projekcji ($VP$). Wykorzystuje do tego matematyczną metodę **Gribba-Hartmanna**, sumując lub odejmując wiersze transponowanej macierzy $VP$. Szczegółowy opis tego procesu i wzory matematyczne znajdziesz w artykule **[[algorithms/Frustum_Culling|Frustum Culling]]**.
+Wyodrębnia 6 płaszczyzn bryły widoku (**Left, Right, Bottom, Top, Near, Far**) z macierzy widoku-projekcji metodą **Gribba-Hartmanna** na transponowanej macierzy `M = glm::transpose(vpMatrix)`:
+- `m_planes[0] = Plane(M[3] + M[0])` — Left
+- `m_planes[1] = Plane(M[3] - M[0])` — Right
+- `m_planes[2] = Plane(M[3] + M[1])` — Bottom
+- `m_planes[3] = Plane(M[3] - M[1])` — Top
+- `m_planes[4] = Plane(M[3] + M[2])` — Near
+- `m_planes[5] = Plane(M[3] - M[2])` — Far
 
-### 3. `bool intersectsAABB(const glm::vec3& minAABB, const glm::vec3& maxAABB) const`
-Sprawdza, czy prostopadłościan AABB otaczający dany [[api/Chunk|chunk]] leży choć częściowo wewnątrz bryły widoku.
-Testuje każdy z 6 płaszczyzn z osobna, wyliczając wierzchołek pozytywny (p-vertex) AABB dla wektora normalnego danej płaszczyzny.
-* Jeśli wierzchołek pozytywny znajduje się po ujemnej stronie choć jednej z płaszczyzn, metoda natychmiast zwraca `false` (chunk jest niewidoczny).
-* Jeśli obiekt przejdzie pozytywnie test dla wszystkich płaszczyzn, zwraca `true`.
+### 3. `const std::array<Plane, 6>& getPlanes() const`
+Udostępnia wyodrębnione płaszczyzny w trybie tylko do odczytu. Jest używana w [[api/GpuCullingPass|GpuCullingPass]] do spakowania 6 wektorów `glm::vec4(plane.normal, plane.distance)` do push constants shadera obliczeniowego `culling.comp`.
+
+### 4. `bool intersectsAABB(const glm::vec3& minAABB, const glm::vec3& maxAABB) const`
+Wykonuje test kolizji bryły widoku z prostopadłościanem AABB przy użyciu `std::ranges::all_of` i wyznaczania wierzchołka pozytywnego (*p-vertex*) dla każdej z 6 płaszczyzn. Jeśli dla którejkolwiek płaszczyzny `dot(plane.normal, pVertex) + plane.distance < 0.0f`, zwraca `false`. Wykorzystywane w [[api/GpuCullingPass|GpuCullingPass]] w ścieżce CPU fallback.
 
 ---
 
 ## 🔗 Relacje z innymi klasami skarbca
 
-* **[[api/Camera|Camera]]** — płaszczyzny bryły widoku są wyliczane na podstawie macierzy widoku generowanej przez [[api/Camera|kamerę]].
-* **[[api/VulkanContext|VulkanContext]]** — w metodzie `recordCommandBuffer` renderera, instancja `Frustum` jest tworzona w każdej klatce przed generowaniem komend rysowania w celu odrzucenia niewidocznych [[api/Chunk|chunków]].
-* **[[algorithms/Frustum_Culling|Frustum Culling]]** — notatka teoretyczno-matematyczna szczegółowo opisująca algorytm działania klasy.
+- **[[api/Renderer|Renderer]]** — tworzy obiekt `const Frustum frustum(vpOriginal)` w każdej klatce (przed odwróceniem osi Y dla macierzy projekcji Vulkana) i przekazuje go do [[api/GpuCullingPass|GpuCullingPass]].
+- **[[api/GpuCullingPass|GpuCullingPass]]** — pobiera płaszczyzny przez `getPlanes()` dla compute shadera `culling.comp` oraz używa `intersectsAABB()` jako CPU fallback.
+- **[[api/Camera|Camera]]** — dostarcza macierz widoku wchodzącą w skład macierzy `VP`.
+- **[[algorithms/Frustum_Culling|Frustum Culling]]** — pełny opis matematyczny metody Gribba-Hartmanna i przepływu GPU/CPU cullingu.
