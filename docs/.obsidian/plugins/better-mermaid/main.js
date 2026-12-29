@@ -217,6 +217,8 @@ var MermaidImageModal = class extends import_obsidian2.Modal {
     this.svgEl = this.svg.cloneNode(true);
     this.svgEl.removeAttribute("width");
     this.svgEl.removeAttribute("height");
+    this.svgEl.style.maxWidth = "none";
+    this.svgEl.style.maxHeight = "none";
     this.svgEl.addClass("better-mermaid-svg");
     this.viewport = contentEl.createDiv({ cls: "better-mermaid-viewport" });
     this.viewport.appendChild(this.svgEl);
@@ -390,10 +392,25 @@ var BetterMermaidPlugin = class extends import_obsidian3.Plugin {
   injectCSS() {
     this.removeCSS();
     const sizing = `
+.modal.better-mermaid-modal-size,
 .better-mermaid-modal-size {
-  width: ${this.settings.modalWidthPercent}vw;
-  max-width: ${this.settings.modalWidthPercent}vw;
-  max-height: ${this.settings.modalHeightPercent}vh;
+  width: ${this.settings.modalWidthPercent}vw !important;
+  max-width: ${this.settings.modalWidthPercent}vw !important;
+  height: ${this.settings.modalHeightPercent}vh !important;
+  max-height: ${this.settings.modalHeightPercent}vh !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+.better-mermaid-modal-size .modal-content.better-mermaid-modal {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  max-height: none !important;
+}
+.better-mermaid-viewport svg.better-mermaid-svg {
+  max-width: none !important;
+  max-height: none !important;
+  width: 100% !important;
+  height: 100% !important;
 }`;
     const allCss = sizing + "\n" + (this.settings.customCss || "");
     if (!allCss.trim())

@@ -292,3 +292,30 @@ svg .loopText {
     color: #ffffff !important;
 }
 
+/* 8. Pełnowymiarowe okno podglądu pluginu better-mermaid (zabezpieczenie na wypadek aktualizacji pluginu) */
+.modal.better-mermaid-modal-size {
+    width: 95vw !important;
+    max-width: 95vw !important;
+    height: 92vh !important;
+    max-height: 92vh !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.better-mermaid-modal-size .modal-content.better-mermaid-modal {
+    flex: 1 1 auto !important;
+    height: 100% !important;
+    max-height: none !important;
+}
+
+.better-mermaid-viewport svg.better-mermaid-svg {
+    max-width: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.better-mermaid-controls {
+    bottom: 20px !important;
+}
+
