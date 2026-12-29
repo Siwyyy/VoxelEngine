@@ -1,6 +1,6 @@
 # Backend Vulkan 1.3: Synchronizacja i Transfery (`VulkanSync`)
 
-**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
 Moduł `VulkanSync` wraz z metodą `VulkanDevice::submitCommandLists()` realizuje synchronizację CPU↔GPU oraz GPU↔GPU w oparciu o funkcje rdzeniowe **Vulkan 1.2/1.3**: **Timeline Semaphores**, **Synchronization2 (`vkQueueSubmit2` / `vkCmdPipelineBarrier2`)**, mechanizm transferu własności zasobów między rodzinami kolejek (*Queue Family Ownership Transfer*) oraz pomocniczy uploader buforów stagingowych.
 
@@ -25,7 +25,7 @@ Zamiast parowania tradycyjnych `VkFence` (synchronizacja z CPU) i binarnych `VkS
 W [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|VulkanRHI]] pojedynczy semafor `m_frameTimelineSemaphore` z monotonicznym licznikiem `m_frameTimelineValue` zastępuje zestaw płotów `inFlightFences[MAX_FRAMES_IN_FLIGHT]`.
 
 > [!NOTE] Timeout oczekiwania w `beginFrame()`
-> W bieżącej implementacji `VulkanRHI::beginFrame()` przekazuje `UINT64_MAX` jako `timeoutNs` do `waitTimelineSemaphore()`. Zastosowanie skończonego limitu (np. 5–10 s) w celu wczesnego wykrywania zawieszenia sterownika (TDR / `DeviceLost`) jest odnotowane w [[06_Roadmap|Roadmapie]].
+> W bieżącej implementacji `VulkanRHI::beginFrame()` przekazuje `UINT64_MAX` jako `timeoutNs` do `waitTimelineSemaphore()`. Zastosowanie skończonego limitu (np. 5–10 s) w celu wczesnego wykrywania zawieszenia sterownika (TDR / `DeviceLost`) jest odnotowane w [[planning/Roadmap|Roadmapie]].
 
 ---
 
@@ -90,7 +90,7 @@ Klasa narzędziowa `VulkanStagingTransfer` oferuje dwie metody statyczne:
      - **wariant bez semafora timeline** — tworzy tymczasowy `VkFence`, wysyła i czeka przez `vkWaitForFences(..., UINT64_MAX)`.
 
 > [!IMPORTANT] Stan integracji z `Renderer` (Async Transfer / Async Compute)
-> Mechanizmy `VulkanQueueTransfer`, `VulkanStagingTransfer`, `ICommandList::queueOwnershipTransfer()` oraz dedykowane kolejki `QueueType::Transfer` i `QueueType::Compute` w `VulkanDevice` są **zaimplementowane w warstwie RHI**, jednak obecny [[api/Renderer|Renderer]] wykonuje cały `RenderGraph` na kolejce **Graphics**, a [[api/MegaBuffer|MegaBuffer]] korzysta bezpośrednio z trwale zmapowanej pamięci `CPU_TO_GPU` (Host-Visible) zamiast `DeviceLocal` + staging po kolejce Transfer. Przeniesienie [[api/MegaBuffer|MegaBuffera]] na VRAM `GPU_ONLY` z użyciem kolejki Transfer jest jednym z głównych zadań rozwojowych w [[06_Roadmap|Roadmapie]].
+> Mechanizmy `VulkanQueueTransfer`, `VulkanStagingTransfer`, `ICommandList::queueOwnershipTransfer()` oraz dedykowane kolejki `QueueType::Transfer` i `QueueType::Compute` w `VulkanDevice` są **zaimplementowane w warstwie RHI**, jednak obecny [[api/renderer/Renderer|Renderer]] wykonuje cały `RenderGraph` na kolejce **Graphics**, a [[api/renderer/MegaBuffer|MegaBuffer]] korzysta bezpośrednio z trwale zmapowanej pamięci `CPU_TO_GPU` (Host-Visible) zamiast `DeviceLocal` + staging po kolejce Transfer. Przeniesienie [[api/renderer/MegaBuffer|MegaBuffera]] na VRAM `GPU_ONLY` z użyciem kolejki Transfer jest jednym z głównych zadań rozwojowych w [[planning/Roadmap|Roadmapie]].
 
 ---
 

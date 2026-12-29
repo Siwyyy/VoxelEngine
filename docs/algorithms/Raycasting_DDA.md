@@ -1,14 +1,14 @@
 # Raycasting DDA (Digital Differential Analysis)
 
-W silnikach wokselowych testowanie przecięcia promienia wzroku gracza z trójkątami siatki byłoby zbędnym narzutem. Zamiast tego [[api/VoxelEngine|VoxelEngine]] wykorzystuje szybki algorytm **DDA (Digital Differential Analysis)** w 3D, który iteruje dokładnie po kolejnych komórkach regularnej siatki wokseli wzdłuż promienia, bez ryzyka pominięcia żadnego bloku.
+W silnikach wokselowych testowanie przecięcia promienia wzroku gracza z trójkątami siatki byłoby zbędnym narzutem. Zamiast tego [[api/core/VoxelEngine|VoxelEngine]] wykorzystuje szybki algorytm **DDA (Digital Differential Analysis)** w 3D, który iteruje dokładnie po kolejnych komórkach regularnej siatki wokseli wzdłuż promienia, bez ryzyka pominięcia żadnego bloku.
 
-Implementacja znajduje się w wydzielonej klasie [[api/VoxelRaycaster|VoxelRaycaster]] ([VoxelRaycaster.h](../../src/world/VoxelRaycaster.h), [VoxelRaycaster.cpp](../../src/world/VoxelRaycaster.cpp)) w metodzie `VoxelRaycaster::castRay()`, a jej wynik konsumuje [[api/World|World]]::processPlayerInteraction().
+Implementacja znajduje się w wydzielonej klasie [[api/world/VoxelRaycaster|VoxelRaycaster]] ([VoxelRaycaster.h](../../src/world/VoxelRaycaster.h), [VoxelRaycaster.cpp](../../src/world/VoxelRaycaster.cpp)) w metodzie `VoxelRaycaster::castRay()`, a jej wynik konsumuje [[api/world/World|World]]::processPlayerInteraction().
 
 ---
 
 ## 📐 Matematyka i Parametry Algorytmu
 
-Promień opisuje punkt startowy (pozycja [[api/Camera|kamery]]) $\vec{o}$ oraz znormalizowany wektor kierunku patrzenia $\vec{d}$. Ponieważ fizyczny rozmiar pojedynczego woksela to `VOXEL_SIZE = 0.05f` metra, punkt startowy jest najpierw przeliczany na współrzędne siatki przez `worldToVoxel(cameraPos)` (z [[api/WorldTypes|WorldTypes]]):
+Promień opisuje punkt startowy (pozycja [[api/core/Camera|kamery]]) $\vec{o}$ oraz znormalizowany wektor kierunku patrzenia $\vec{d}$. Ponieważ fizyczny rozmiar pojedynczego woksela to `VOXEL_SIZE = 0.05f` metra, punkt startowy jest najpierw przeliczany na współrzędne siatki przez `worldToVoxel(cameraPos)` (z [[api/world/WorldTypes|WorldTypes]]):
 $$\vec{o}_{\text{voxel}} = \frac{\vec{o}}{0.05}$$
 
 ### Stan poszczególnych osi (`RayAxisState`):
@@ -35,7 +35,7 @@ Dla składowej równej `0.0f` pola `tDelta` i `tMax` otrzymują wartość `std::
 
 ## 🔄 Pętla Główna Algorytmu
 
-Domyślny zasięg interakcji wynosi **`MAX_INTERACTION_DISTANCE_VOXELS = 60.0f`** (czyli $60 \times 0.05\text{ m} = 3{,}0\text{ m}$), a pętla ograniczona jest twardym limitem **`MAX_RAYCAST_STEPS = 200`** iteracji (obie stałe z [[api/WorldTypes|WorldTypes]]). Funkcja zwraca `std::optional<RaycastHit>`.
+Domyślny zasięg interakcji wynosi **`MAX_INTERACTION_DISTANCE_VOXELS = 60.0f`** (czyli $60 \times 0.05\text{ m} = 3{,}0\text{ m}$), a pętla ograniczona jest twardym limitem **`MAX_RAYCAST_STEPS = 200`** iteracji (obie stałe z [[api/world/WorldTypes|WorldTypes]]). Funkcja zwraca `std::optional<RaycastHit>`.
 
 ```mermaid
 flowchart TD
@@ -61,7 +61,7 @@ W każdej iteracji funkcja `selectNextAxis()` wybiera oś o najmniejszym `tMax`,
 
 ## ⛏️ Realizacja Interakcji z Wokselami
 
-Gdy `VoxelRaycaster::castRay()` zwróci `std::optional<RaycastHit>` z wartością (`hit.has_value()`), [[api/World|World]]::processPlayerInteraction() wykonuje odpowiednią akcję na [[api/ChunkManager|ChunkManager]]:
+Gdy `VoxelRaycaster::castRay()` zwróci `std::optional<RaycastHit>` z wartością (`hit.has_value()`), [[api/world/World|World]]::processPlayerInteraction() wykonuje odpowiednią akcję na [[api/world/ChunkManager|ChunkManager]]:
 
 ### 1. Niszczenie bloków (Lewy Przycisk Myszy)
 Blok na pozycji `hit->hitPos` zostaje zastąpiony przez `BlockType::Air`.
@@ -81,7 +81,7 @@ if (hit->placePos != cameraVoxel)
 
 ## 🔗 Powiązane Dokumenty
 
-* [[api/VoxelRaycaster|VoxelRaycaster]] — pełna karta API klasy i struktury `RaycastHit`.
-* [[api/World|World]] — obsługa interakcji gracza w `processPlayerInteraction()`.
-* [[api/WorldTypes|WorldTypes]] — stałe `VOXEL_SIZE`, `MAX_INTERACTION_DISTANCE_VOXELS`, `MAX_RAYCAST_STEPS`.
-* [[04_System_Wejscia|System Wejścia]] — mapowanie przycisków myszy i cooldown kliknięć (`0.05f` s).
+* [[api/world/VoxelRaycaster|VoxelRaycaster]] — pełna karta API klasy i struktury `RaycastHit`.
+* [[api/world/World|World]] — obsługa interakcji gracza w `processPlayerInteraction()`.
+* [[api/world/WorldTypes|WorldTypes]] — stałe `VOXEL_SIZE`, `MAX_INTERACTION_DISTANCE_VOXELS`, `MAX_RAYCAST_STEPS`.
+* [[architecture/System_Wejscia|System Wejścia]] — mapowanie przycisków myszy i cooldown kliknięć (`0.05f` s).

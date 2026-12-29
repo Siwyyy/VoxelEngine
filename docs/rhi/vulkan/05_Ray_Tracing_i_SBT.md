@@ -1,8 +1,8 @@
 # Backend Vulkan 1.3: Sprzętowy Ray Tracing i SBT (`VulkanAccelerationStructure`, `VulkanSBT`)
 
-**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
-Moduły `VulkanAccelerationStructure` oraz `VulkanSBT` realizują niskopoziomową obsługę **Vulkan Hardware Ray Tracing** (`VK_KHR_acceleration_structure` + `VK_KHR_ray_tracing_pipeline`). Są wykorzystywane przez [[api/VoxelGIPass|VoxelGIPass]] do budowania dwupoziomowych struktur akceleracji (**BLAS** + **TLAS**) bezpośrednio na geometrii w [[api/MegaBuffer|MegaBufferze]] oraz do uruchamiania śledzenia promieni globalnego oświetlenia przez `vkCmdTraceRaysKHR`.
+Moduły `VulkanAccelerationStructure` oraz `VulkanSBT` realizują niskopoziomową obsługę **Vulkan Hardware Ray Tracing** (`VK_KHR_acceleration_structure` + `VK_KHR_ray_tracing_pipeline`). Są wykorzystywane przez [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] do budowania dwupoziomowych struktur akceleracji (**BLAS** + **TLAS**) bezpośrednio na geometrii w [[api/renderer/MegaBuffer|MegaBufferze]] oraz do uruchamiania śledzenia promieni globalnego oświetlenia przez `vkCmdTraceRaysKHR`.
 
 **Pliki źródłowe:**
 - [VulkanAccelerationStructure.h](../../../src/renderer/RHI/Vulkan/VulkanAccelerationStructure.h), [VulkanAccelerationStructure.cpp](../../../src/renderer/RHI/Vulkan/VulkanAccelerationStructure.cpp)
@@ -24,7 +24,7 @@ flowchart LR
 ```
 
 ### Aktywna ścieżka: Zero-Copy Triangle BLAS (`buildTriangleBLAS`)
-Główna i aktywnie używana ścieżka w [[api/VoxelGIPass|VoxelGIPass]] buduje struktury **BLAS z trójkątów** bezpośrednio na adresach **Buffer Device Address** (`VkDeviceAddress`) istniejących buforów wierzchołków i indeksów z [[api/MegaBuffer|MegaBuffera]], bez żadnego kopiowania wierzchołków:
+Główna i aktywnie używana ścieżka w [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] buduje struktury **BLAS z trójkątów** bezpośrednio na adresach **Buffer Device Address** (`VkDeviceAddress`) istniejących buforów wierzchołków i indeksów z [[api/renderer/MegaBuffer|MegaBuffera]], bez żadnego kopiowania wierzchołków:
 - Wejściem jest `std::span<const TriangleMeshSlice>` (`vertexAddress`, `indexAddress`, `vertexStride`, `maxVertex`, `primitiveCount`),
 - Każdy wycinek tworzy geometrię `VK_GEOMETRY_TYPE_TRIANGLES_KHR` (`VK_FORMAT_R32G32B32_SFLOAT`, `VK_INDEX_TYPE_UINT32`, flaga `VK_GEOMETRY_OPAQUE_BIT_KHR`),
 - `vkGetAccelerationStructureBuildSizesKHR` wyznacza dokładny rozmiar docelowy BLAS oraz `buildScratchSize`,
@@ -36,7 +36,7 @@ Główna i aktywnie używana ścieżka w [[api/VoxelGIPass|VoxelGIPass]] buduje 
 Struktura `ChunkASInstance` reprezentuje instancję BLAS w przestrzeni świata:
 - `blasHandle` (`AccelerationStructureHandle`),
 - `transform` (`std::array<std::array<float, 4>, 3>` — macierz afiniczna 3×4, domyślnie jednostkowa; pomocniczy konstruktor `ChunkASInstance::fromOffset(blas, x, y, z, customIndex, mask)`),
-- `customIndex` (24-bitowy `instanceCustomIndex`, używany w [[renderer/Shaders|voxel_gi.rchit]] do indeksowania metadanych chunka),
+- `customIndex` (24-bitowy `instanceCustomIndex`, używany w [[api/renderer/Shaders|voxel_gi.rchit]] do indeksowania metadanych chunka),
 - `mask` (domyślnie `0xFF`), `shaderBindingTableRecordOffset` (`0`), `flags` (domyślnie `VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR`).
 
 `uploadInstanceBuffer()` przelicza `ChunkASInstance` na tablicę `VkAccelerationStructureInstanceKHR` z 64-bitowym `accelerationStructureReference` (`getAccelerationStructureDeviceAddress`) w zmapowanym buforze `HostVisible`, po czym `buildTLAS()` buduje `VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR`.
@@ -48,7 +48,7 @@ Struktura `ChunkASInstance` reprezentuje instancję BLAS w przestrzeni świata:
 - `destroyBuildResult(ASBuildResult&)` — niszczy zarówno strukturę akceleracji, jak i bufory tymczasowe.
 
 > [!NOTE] Historyczny wariant proceduralny AABB (`VoxelAABB`, `buildBLAS`, `queryBLASBuildSizes`)
-> W [VulkanAccelerationStructure.h](../../../src/renderer/RHI/Vulkan/VulkanAccelerationStructure.h) oraz [VulkanSBT.h](../../../src/renderer/RHI/Vulkan/VulkanSBT.h) nadal znajdują się starsze funkcje dla proceduralnego Ray Tracingu na boksach AABB (`VoxelAABB` ze `static_assert(sizeof == sizeof(VkAabbPositionsKHR))`, `uploadAABBBuffer()`, `queryBLASBuildSizes()`, `buildBLAS()` oraz `createVoxelGIRayTracingPipeline()` wymagające `intersectionModule`). Aktywny [[api/VoxelGIPass|VoxelGIPass]] **nie używa** ścieżki AABB — zastąpił ją szybszym, bezkopiowym **Triangle BLAS** (`buildTriangleBLAS()` + `createVoxelGITriangleRayTracingPipeline()`). Pozostałością po tamtym wariancie jest również nieużywany shader `voxel_gi.rint` opisany w [[renderer/Shaders|dokumentacji shaderów]].
+> W [VulkanAccelerationStructure.h](../../../src/renderer/RHI/Vulkan/VulkanAccelerationStructure.h) oraz [VulkanSBT.h](../../../src/renderer/RHI/Vulkan/VulkanSBT.h) nadal znajdują się starsze funkcje dla proceduralnego Ray Tracingu na boksach AABB (`VoxelAABB` ze `static_assert(sizeof == sizeof(VkAabbPositionsKHR))`, `uploadAABBBuffer()`, `queryBLASBuildSizes()`, `buildBLAS()` oraz `createVoxelGIRayTracingPipeline()` wymagające `intersectionModule`). Aktywny [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] **nie używa** ścieżki AABB — zastąpił ją szybszym, bezkopiowym **Triangle BLAS** (`buildTriangleBLAS()` + `createVoxelGITriangleRayTracingPipeline()`). Pozostałością po tamtym wariancie jest również nieużywany shader `voxel_gi.rint` opisany w [[api/renderer/Shaders|dokumentacji shaderów]].
 
 ---
 
@@ -85,7 +85,7 @@ W pliku [VulkanSBT.cpp](../../../src/renderer/RHI/Vulkan/VulkanSBT.cpp) zdefinio
 
 | Funkcja | Status w silniku | Etapy i Grupy Shaderów |
 | :--- | :---: | :--- |
-| **`createVoxelGITriangleRayTracingPipeline(...)`** | **Aktywna** (używana przez [[api/VoxelGIPass|VoxelGIPass]]) | 3 etapy (`raygen`, `miss`, `closestHit`), 3 grupy: Grupa 0 `GENERAL` (`raygen`), Grupa 1 `GENERAL` (`miss`), Grupa 2 `TRIANGLES_HIT_GROUP` (`closestHit`), wywoływana z `SBT::build(dev, pipe, 1, 1, 1, 0)`. |
+| **`createVoxelGITriangleRayTracingPipeline(...)`** | **Aktywna** (używana przez [[api/renderer/passes/VoxelGIPass|VoxelGIPass]]) | 3 etapy (`raygen`, `miss`, `closestHit`), 3 grupy: Grupa 0 `GENERAL` (`raygen`), Grupa 1 `GENERAL` (`miss`), Grupa 2 `TRIANGLES_HIT_GROUP` (`closestHit`), wywoływana z `SBT::build(dev, pipe, 1, 1, 1, 0)`. |
 | **`createVoxelGIRayTracingPipeline(...)`** | Nieaktywna (wariant historyczny AABB) | 4 etapy (`raygen`, `miss`, `intersection`, `closestHit`), 3 grupy: Grupa 0 `GENERAL`, Grupa 1 `GENERAL`, Grupa 2 `PROCEDURAL_HIT_GROUP` (`intersection` + `closestHit`). |
 
 ---
@@ -94,6 +94,6 @@ W pliku [VulkanSBT.cpp](../../../src/renderer/RHI/Vulkan/VulkanSBT.cpp) zdefinio
 
 - [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Backend Vulkan: Inicjalizacja i Urządzenie]]
 - [[rhi/vulkan/04_Komendy_i_Bindless|Backend Vulkan: Komendy i Bindless]]
-- [[api/VoxelGIPass|API: VoxelGIPass]]
-- [[api/MegaBuffer|API: MegaBuffer]]
-- [[renderer/Shaders|Shadery (voxel_gi.rgen / rmiss / rchit)]]
+- [[api/renderer/passes/VoxelGIPass|API: VoxelGIPass]]
+- [[api/renderer/MegaBuffer|API: MegaBuffer]]
+- [[api/renderer/Shaders|Shadery (voxel_gi.rgen / rmiss / rchit)]]

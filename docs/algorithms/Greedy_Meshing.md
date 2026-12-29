@@ -1,14 +1,14 @@
 # Algorytm Greedy Meshing
 
-Algorytm **Greedy Meshing** jest jedną z najważniejszych optymalizacji geometrii w silniku [[api/VoxelEngine|VoxelEngine]]. Odpowiada za scalanie sąsiadujących, widocznych ścian wokseli tego samego typu w maksymalne prostokąty (quady), co drastycznie redukuje liczbę wierzchołków i indeksów przechowywanych w [[api/MegaBuffer|MegaBuffer]] oraz przetwarzanych przez GPU (zarówno podczas rasteryzacji, jak i budowy struktur akceleracji Ray Tracingu w [[api/VoxelGIPass|VoxelGIPass]]).
+Algorytm **Greedy Meshing** jest jedną z najważniejszych optymalizacji geometrii w silniku [[api/core/VoxelEngine|VoxelEngine]]. Odpowiada za scalanie sąsiadujących, widocznych ścian wokseli tego samego typu w maksymalne prostokąty (quady), co drastycznie redukuje liczbę wierzchołków i indeksów przechowywanych w [[api/renderer/MegaBuffer|MegaBuffer]] oraz przetwarzanych przez GPU (zarówno podczas rasteryzacji, jak i budowy struktur akceleracji Ray Tracingu w [[api/renderer/passes/VoxelGIPass|VoxelGIPass]]).
 
-Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodzie [[api/Chunk|Chunk]]::buildMesh().
+Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodzie [[api/world/Chunk|Chunk]]::buildMesh().
 
 ---
 
 ## 💡 Koncepcja i Problematyka
 
-W naiwnym rendererze wokselowym każdy stały blok ma 6 ścian (12 trójkątów, 24 wierzchołki, 36 indeksów). Przy rozmiarze [[api/Chunk|chunku]] $32 \times 32 \times 32 = 32\ 768$ wokseli naiwna geometria generowałaby setki tysięcy zbędnych trójkątów (w tym całkowicie niewidocznych ścian wewnętrznych).
+W naiwnym rendererze wokselowym każdy stały blok ma 6 ścian (12 trójkątów, 24 wierzchołki, 36 indeksów). Przy rozmiarze [[api/world/Chunk|chunku]] $32 \times 32 \times 32 = 32\ 768$ wokseli naiwna geometria generowałaby setki tysięcy zbędnych trójkątów (w tym całkowicie niewidocznych ścian wewnętrznych).
 
 **Greedy Meshing** rozwiązuje ten problem w dwóch krokach:
 1. **Face Culling (w tym międzychunkowy)**: Ściany stykające się z innymi blokami stałymi są pomijane. Dzięki referencjom `m_neighbors` (6 wskaźników `std::weak_ptr<Chunk>`) wywołanie `getBlock()` płynnie odpytuje sąsiednie chunki na granicach, eliminując ukryte ściany pomiędzy chunkami.
@@ -80,9 +80,9 @@ Algorytm skanuje maskę wiersz po wierszu (`j` wzdłuż `v`, `i` wzdłuż `u`):
 
 ## 🔄 Podwójne Buforowanie Alokacji (`buildMesh` → `applyNewMesh`)
 
-Ponieważ `buildMesh()` wykonuje się asynchronicznie na wątkach [[api/ThreadPool|ThreadPool]], nie może zwalniać aktualnie renderowanych bloków pamięci w [[api/MegaBuffer|MegaBuffer]]. Zamiast tego:
+Ponieważ `buildMesh()` wykonuje się asynchronicznie na wątkach [[api/utils/ThreadPool|ThreadPool]], nie może zwalniać aktualnie renderowanych bloków pamięci w [[api/renderer/MegaBuffer|MegaBuffer]]. Zamiast tego:
 1. `buildMesh()` alokuje **nowe** obszary w `m_newVertexAllocation` i `m_newIndexAllocation` (używając C++23 `std::optional::and_then` i `std::span`), kopiuje dane na GPU i ustawia atomową flagę `m_meshReady = true`.
-2. W wątku głównym [[api/ChunkManager|ChunkManager]]::processMeshingAndReadyChunks() wykrywa gotowość i wywołuje `Chunk::applyNewMesh()`, które zwalnia stare alokacje, podmienia wskaźniki na nowe oraz zeruje `m_meshReady` i `m_isMeshing`.
+2. W wątku głównym [[api/world/ChunkManager|ChunkManager]]::processMeshingAndReadyChunks() wykrywa gotowość i wywołuje `Chunk::applyNewMesh()`, które zwalnia stare alokacje, podmienia wskaźniki na nowe oraz zeruje `m_meshReady` i `m_isMeshing`.
 
 > [!NOTE]
 > Struktura `Vertex` zajmuje jedynie **24 bajty** (`pos` + `color`, bez przechowywania normalnych w buforze wierzchołków — normalne powierzchniowe są rekonstruowane w fragment shaderze przez `dFdxFine`/`dFdyFine`).
@@ -93,13 +93,13 @@ Ponieważ `buildMesh()` wykonuje się asynchronicznie na wątkach [[api/ThreadPo
 
 Dla typowego chunku powierzchniowego $32 \times 32 \times 32$:
 * Liczba wierzchołków i trójkątów spada zazwyczaj o **85% – 95%** względem naiwnego face cullingu (dla płaskich połaci trawy czy kamienia setki bloków redukują się do pojedynczego quada).
-* Mniejsza liczba trójkątów przyspiesza nie tylko rasteryzację w `SceneHDRPass`, ale także budowanie sprzętowych struktur Triangle BLAS w [[api/VoxelGIPass|VoxelGIPass]] oraz zmniejsza zużycie pamięci [[api/MegaBuffer|MegaBuffer]].
+* Mniejsza liczba trójkątów przyspiesza nie tylko rasteryzację w `SceneHDRPass`, ale także budowanie sprzętowych struktur Triangle BLAS w [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] oraz zmniejsza zużycie pamięci [[api/renderer/MegaBuffer|MegaBuffer]].
 
 ---
 
 ## 🔗 Powiązane Dokumenty
 
-* [[api/Chunk|Chunk]] — pełna dokumentacja klasy zawierającej implementację `buildMesh()`.
-* [[api/ChunkManager|ChunkManager]] — kolejkowanie i priorytetyzacja przebudowy siatek (`0` vs `50`).
-* [[api/MegaBuffer|MegaBuffer]] — współdzielony bufor wierzchołków i indeksów GPU.
-* [[03_System_Swiata_i_Chunki|System Świata i Chunki]] — przegląd architektury świata.
+* [[api/world/Chunk|Chunk]] — pełna dokumentacja klasy zawierającej implementację `buildMesh()`.
+* [[api/world/ChunkManager|ChunkManager]] — kolejkowanie i priorytetyzacja przebudowy siatek (`0` vs `50`).
+* [[api/renderer/MegaBuffer|MegaBuffer]] — współdzielony bufor wierzchołków i indeksów GPU.
+* [[architecture/System_Swiata_i_Chunki|System Świata i Chunki]] — przegląd architektury świata.

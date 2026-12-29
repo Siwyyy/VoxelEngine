@@ -1,6 +1,6 @@
 # Pamięć GPU i `MemoryHeap`
 
-**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
 Klasa `voxl::rhi::MemoryHeap` zarządza dużymi, jawnymi blokami fizycznej pamięci GPU (stertami) alokowanymi przez bibliotekę **VMA** (*Vulkan Memory Allocator*). Stanowi fundament pod **Placed Resources** (zasoby umieszczane pod jawnym offsetem w istniejącej pamięci) oraz **aliasing pamięci tymczasowej** w [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]].
 
@@ -93,4 +93,4 @@ Podczas niszczenia zasobów oznaczonych `isPlaced = true` (`destroyBuffer` / `de
 - [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI i Typy Bazowe]]
 - [[rhi/03_RenderGraph_i_Aliasing|RenderGraph i Aliasing Pamięci]]
 - [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Backend Vulkan: Inicjalizacja i Urządzenie]]
-- [[api/MegaBuffer|API: MegaBuffer]]
+- [[api/renderer/MegaBuffer|API: MegaBuffer]]

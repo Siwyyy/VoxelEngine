@@ -1,6 +1,6 @@
 # Backend Vulkan 1.3: Inicjalizacja i Urządzenie (`VulkanRHI`, `VulkanDevice`)
 
-**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
 Klasy `voxl::rhi::VulkanRHI` oraz `voxl::rhi::VulkanDevice` stanowią konkretną implementację interfejsów `IRHI` i `IDevice` na **Vulkan 1.3** i **VMA** (*Vulkan Memory Allocator*). Odpowiadają za uruchomienie instancji Vulkana, wykrywanie adapterów GPU, negocjację rozszerzeń i funkcji sprzętowych, inicjalizację kolejek, zarządzanie pulami zasobów, bezpieczne opóźnione zwalnianie obiektów oraz wielowątkową alokację buforów komend.
 
@@ -78,9 +78,9 @@ Unikalne rodziny trafiają do `std::set<uint32_t>`, dzięki czemu każda rodzina
 | :--- | :--- | :--- |
 | **Wymagane (Vulkan 1.2 / 1.3)** | `timelineSemaphore`, `bufferDeviceAddress`, `synchronization2`, `dynamicRendering` | `initialize()` kończy się błędem `RHIError::NotSupported`. |
 | **Opcjonalne: Swapchain** | `VK_KHR_swapchain` | Pomijane, jeśli niedostępne (np. tryb headless). |
-| **Opcjonalne: GPU-Driven** | `drawIndirectCount`, `multiDrawIndirect` | Ustawia `m_drawIndirectCountSupported = false`; [[api/GpuCullingPass|GpuCullingPass]] i [[api/Renderer|Renderer]] korzystają z bezpiecznego fallbacku CPU. |
+| **Opcjonalne: GPU-Driven** | `drawIndirectCount`, `multiDrawIndirect` | Ustawia `m_drawIndirectCountSupported = false`; [[api/renderer/passes/GpuCullingPass|GpuCullingPass]] i [[api/renderer/Renderer|Renderer]] korzystają z bezpiecznego fallbacku CPU. |
 | **Opcjonalne: Bindless** | `descriptorIndexing`, `runtimeDescriptorArray`, `descriptorBindingPartiallyBound`, 3× `*NonUniformIndexing` i 3× `*UpdateAfterBind` (SSBO, SampledImage, StorageImage) | `m_bindlessSupported = false`; `initGlobalBindlessHeap()` zwraca `RHIError::NotSupported`. |
-| **Opcjonalne: Hardware Ray Tracing** | 5 rozszerzeń KHR: `VK_KHR_acceleration_structure`, `VK_KHR_ray_tracing_pipeline`, `VK_KHR_deferred_host_operations`, `VK_KHR_spirv_1_4`, `VK_KHR_shader_float_controls` + funkcje `accelerationStructure` i `rayTracingPipeline` + 9 wskaźników funkcji w `VulkanRTFunctions` | `m_rayTracingSupported = false`; [[api/VoxelGIPass|VoxelGIPass]] wyłącza sprzętowe GI, a silnik działa dalej w trybie rasteryzacji. |
+| **Opcjonalne: Hardware Ray Tracing** | 5 rozszerzeń KHR: `VK_KHR_acceleration_structure`, `VK_KHR_ray_tracing_pipeline`, `VK_KHR_deferred_host_operations`, `VK_KHR_spirv_1_4`, `VK_KHR_shader_float_controls` + funkcje `accelerationStructure` i `rayTracingPipeline` + 9 wskaźników funkcji w `VulkanRTFunctions` | `m_rayTracingSupported = false`; [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] wyłącza sprzętowe GI, a silnik działa dalej w trybie rasteryzacji. |
 
 ### Tablica funkcji Ray Tracing (`VulkanRTFunctions`) i właściwości
 Gdy RT jest wspierane, `VulkanDevice` odpytuje `VkPhysicalDeviceRayTracingPipelinePropertiesKHR` (`m_rtProperties`, m.in. `maxRayRecursionDepth`, wyrównania SBT) oraz `VkPhysicalDeviceAccelerationStructurePropertiesKHR` (`m_asProperties`, m.in. `minAccelerationStructureScratchOffsetAlignment`) i ładuje przez `vkGetDeviceProcAddr` 9 wskaźników:
@@ -95,7 +95,7 @@ Gdy RT jest wspierane, `VulkanDevice` odpytuje `VkPhysicalDeviceRayTracingPipeli
 9. `vkGetRayTracingShaderGroupHandlesKHR`.
 
 ### Inicjalizacja VMA
-Alokator VMA tworzony jest z flagą `VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT` oraz `vulkanApiVersion = VK_API_VERSION_1_3`, co pozwala na bezpośrednie pobieranie 64-bitowych adresów GPU (`getBufferDeviceAddress()`) dla buforów w [[api/MegaBuffer|MegaBufferze]], SBT i strukturach akceleracji.
+Alokator VMA tworzony jest z flagą `VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT` oraz `vulkanApiVersion = VK_API_VERSION_1_3`, co pozwala na bezpośrednie pobieranie 64-bitowych adresów GPU (`getBufferDeviceAddress()`) dla buforów w [[api/renderer/MegaBuffer|MegaBufferze]], SBT i strukturach akceleracji.
 
 ---
 

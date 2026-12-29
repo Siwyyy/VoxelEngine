@@ -1,8 +1,8 @@
 # Architektura RHI i Typy Bazowe (`voxl::rhi`)
 
-**Powrót do:** [[02_Renderowanie_i_RHI|Renderowanie i RHI]] | [[00_Home|Strona główna]]
+**Powrót do:** [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]] | [[00_Home|Strona główna]]
 
-Warstwa **RHI** (*Render Hardware Interface*) w przestrzeni nazw `voxl::rhi` stanowi modularną abstrakcję nad **Vulkanem 1.3** oraz deklaratywnym grafem renderowania [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]]. Jej celem jest odizolowanie wysokopoziomowego [[api/Renderer|Renderera]] i poszczególnych passów ([[api/GpuCullingPass|GpuCullingPass]], [[api/VoxelGIPass|VoxelGIPass]], [[api/PostProcessPass|PostProcessPass]]) od bezpośredniego zarządzania cyklem życia surowych uchwytów Vulkana, kolejnością zwalniania zasobów, barierami pamięci oraz alokacją stert VRAM.
+Warstwa **RHI** (*Render Hardware Interface*) w przestrzeni nazw `voxl::rhi` stanowi modularną abstrakcję nad **Vulkanem 1.3** oraz deklaratywnym grafem renderowania [[rhi/03_RenderGraph_i_Aliasing|RenderGraph]]. Jej celem jest odizolowanie wysokopoziomowego [[api/renderer/Renderer|Renderera]] i poszczególnych passów ([[api/renderer/passes/GpuCullingPass|GpuCullingPass]], [[api/renderer/passes/VoxelGIPass|VoxelGIPass]], [[api/renderer/passes/PostProcessPass|PostProcessPass]]) od bezpośredniego zarządzania cyklem życia surowych uchwytów Vulkana, kolejnością zwalniania zasobów, barierami pamięci oraz alokacją stert VRAM.
 
 > [!NOTE] Zakres abstrakcji RHI
 > Warstwa `voxl::rhi` jest **modularną warstwą abstrakcji projektowaną pod Vulkan 1.3** — nagłówki interfejsów bezpośrednio importują `<vulkan/vulkan.h>` (np. `VkFormat`, `VkBufferUsageFlags`, `VkRenderingInfo`, `VkDeviceAddress`, `VkPipelineLayout`). Nie jest to wielosilnikowy backend pod DirectX 12 ani Metal, lecz czysta, bezpieczna typowo fasada nowoczesnego Vulkana 1.3 z natywną interoperacyjnością (gettery `getVk*`).

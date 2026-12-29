@@ -1,8 +1,8 @@
 # Kompresja RLE (Run-Length Encoding)
 
-W celu zminimalizowania rozmiaru zapisanych światów na dysku oraz przyspieszenia operacji wejścia-wyjścia (I/O) podczas streamowania terenu, silnik [[api/VoxelEngine|VoxelEngine]] stosuje bezstratną kompresję **RLE (Run-Length Encoding)** dla binarnych plików [[api/Chunk|chunków]] (np. `saves/world1/chunk_x_y_z.bin`, ścieżka budowana przez `makeChunkFilePath()` w [[api/WorldTypes|WorldTypes]]).
+W celu zminimalizowania rozmiaru zapisanych światów na dysku oraz przyspieszenia operacji wejścia-wyjścia (I/O) podczas streamowania terenu, silnik [[api/core/VoxelEngine|VoxelEngine]] stosuje bezstratną kompresję **RLE (Run-Length Encoding)** dla binarnych plików [[api/world/Chunk|chunków]] (np. `saves/world1/chunk_x_y_z.bin`, ścieżka budowana przez `makeChunkFilePath()` w [[api/world/WorldTypes|WorldTypes]]).
 
-Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodach [[api/Chunk|Chunk]]::save() oraz [[api/Chunk|Chunk]]::load().
+Implementacja znajduje się w pliku [Chunk.cpp](../../src/world/Chunk.cpp) w metodach [[api/world/Chunk|Chunk]]::save() oraz [[api/world/Chunk|Chunk]]::load().
 
 ---
 
@@ -100,7 +100,7 @@ bool Chunk::load(const std::string& filepath)
 
 ## 📈 Analiza Zysku Pamięciowego (`32×32×32`)
 
-Pojedynczy [[api/Chunk|chunk]] przechowuje:
+Pojedynczy [[api/world/Chunk|chunk]] przechowuje:
 $$32 \times 32 \times 32 = 32\ 768 \text{ wokseli}$$
 
 Przy rozmiarze `sizeof(Block) == 1 B`, surowy rozmiar danych blokowych wynosi dokładnie:
@@ -116,12 +116,12 @@ Dzięki kompresji RLE:
 * **Chunk powierzchniowy** (mieszany: powietrze, trawa, ziemia, kamień):
   * Zazwyczaj kilkadziesiąt do kilkuset serii, czyli ok. **0,5 KB – 3 KB** (redukcja o **90% – 98%**).
 
-Niewielki rozmiar plików minimalizuje obciążenie dysku w asynchronicznych zadaniach wyładowywania i ładowania realizowanych przez [[api/ChunkManager|ChunkManager]].
+Niewielki rozmiar plików minimalizuje obciążenie dysku w asynchronicznych zadaniach wyładowywania i ładowania realizowanych przez [[api/world/ChunkManager|ChunkManager]].
 
 ---
 
 ## 🔗 Powiązane Dokumenty
 
-* [[api/Chunk|Chunk]] — dokumentacja metod `save()` i `load()`.
-* [[api/WorldTypes|WorldTypes]] — funkcja `makeChunkFilePath()` generująca nazwy plików `.bin`.
-* [[03_System_Swiata_i_Chunki|System Świata i Chunki]] — cykl życia chunków i ich zapisywanie.
+* [[api/world/Chunk|Chunk]] — dokumentacja metod `save()` i `load()`.
+* [[api/world/WorldTypes|WorldTypes]] — funkcja `makeChunkFilePath()` generująca nazwy plików `.bin`.
+* [[architecture/System_Swiata_i_Chunki|System Świata i Chunki]] — cykl życia chunków i ich zapisywanie.

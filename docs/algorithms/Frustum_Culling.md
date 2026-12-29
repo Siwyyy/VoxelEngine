@@ -1,14 +1,14 @@
 # Frustum Culling (Odrzucanie Bryły Widoku)
 
-**Frustum Culling** jest kluczową optymalizacją w potoku renderowania 3D silnika [[api/VoxelEngine|VoxelEngine]]. Zapobiega rasteryzacji [[api/Chunk|chunków]] znajdujących się poza polem widzenia kamery oraz (opcjonalnie) poza zadanym maksymalnym dystansem rysowania.
+**Frustum Culling** jest kluczową optymalizacją w potoku renderowania 3D silnika [[api/core/VoxelEngine|VoxelEngine]]. Zapobiega rasteryzacji [[api/world/Chunk|chunków]] znajdujących się poza polem widzenia kamery oraz (opcjonalnie) poza zadanym maksymalnym dystansem rysowania.
 
-Ekstrakcja płaszczyzn i test CPU znajdują się w [Frustum.h](../../src/core/Frustum.h) / [Frustum.cpp](../../src/core/Frustum.cpp) (klasa [[api/Frustum|Frustum]]), natomiast główny potok GPU-Driven Culling realizują [GpuCullingPass.h](../../src/renderer/passes/GpuCullingPass.h), [GpuCullingPass.cpp](../../src/renderer/passes/GpuCullingPass.cpp) oraz compute shader [culling.comp](../../shaders/culling.comp).
+Ekstrakcja płaszczyzn i test CPU znajdują się w [Frustum.h](../../src/core/Frustum.h) / [Frustum.cpp](../../src/core/Frustum.cpp) (klasa [[api/core/Frustum|Frustum]]), natomiast główny potok GPU-Driven Culling realizują [GpuCullingPass.h](../../src/renderer/passes/GpuCullingPass.h), [GpuCullingPass.cpp](../../src/renderer/passes/GpuCullingPass.cpp) oraz compute shader [culling.comp](../../shaders/culling.comp).
 
 ---
 
 ## 📐 1. Matematyka Ekstrakcji Płaszczyzn (Metoda Gribba-Hartmanna)
 
-Bryła widoku kamery ([[api/Frustum|Frustum]]) definiowana jest przez 6 płaszczyzn: lewą, prawą, dolną, górną, bliską (Near) oraz daleką (Far). Każda płaszczyzna jest opisana równaniem:
+Bryła widoku kamery ([[api/core/Frustum|Frustum]]) definiowana jest przez 6 płaszczyzn: lewą, prawą, dolną, górną, bliską (Near) oraz daleką (Far). Każda płaszczyzna jest opisana równaniem:
 $$A \cdot x + B \cdot y + C \cdot z + D = 0$$
 gdzie $\vec{n} = (A, B, C)$ jest znormalizowanym wektorem normalnym skierowanym do wnętrza bryły, a $D$ odległością od początku układu współrzędnych.
 
@@ -30,7 +30,7 @@ Konstruktor `explicit Plane(const glm::vec4& p)` automatycznie normalizuje wekto
 
 ## 📦 2. Test Przecięcia Bryły z AABB (P-Vertex)
 
-Dla każdego [[api/Chunk|chunku]] wyznaczany jest prostopadłościan otaczający AABB w przestrzeni świata (metry, skala `VOXEL_SIZE = 0.05f`):
+Dla każdego [[api/world/Chunk|chunku]] wyznaczany jest prostopadłościan otaczający AABB w przestrzeni świata (metry, skala `VOXEL_SIZE = 0.05f`):
 
 ```cpp
 const glm::vec3 minAABB = (chunk->getPosition() - glm::vec3(0.5f)) * 0.05f;
@@ -48,7 +48,7 @@ Dodatkowo opcjonalny **Distance Culling** sprawdza odległość kamery od najbli
 
 ## ⚡ 3. Potok GPU-Driven Culling (`culling.comp` + `RenderGraph`)
 
-Domyślną ścieżką w [[api/Renderer|Renderer]] (gdy urządzenie wspiera `drawIndirectCount` i compute pipeline jest skompilowany) jest **GPU Frustum Culling** wykonywany w [[api/GpuCullingPass|GpuCullingPass]]:
+Domyślną ścieżką w [[api/renderer/Renderer|Renderer]] (gdy urządzenie wspiera `drawIndirectCount` i compute pipeline jest skompilowany) jest **GPU Frustum Culling** wykonywany w [[api/renderer/passes/GpuCullingPass|GpuCullingPass]]:
 
 ```mermaid
 flowchart LR
@@ -74,17 +74,17 @@ flowchart LR
        outgoingDraws[drawIndex] = cmd;
    }
    ```
-3. **Rysowanie jednym poleceniem**: W `SceneHDRPass` [[api/GpuCullingPass|GpuCullingPass]]::recordDraw() wywołuje `vkCmdDrawIndexedIndirectCount`, przekazując bezpośrednio `IndirectDrawsOut` i `DrawCountBuffer`.
+3. **Rysowanie jednym poleceniem**: W `SceneHDRPass` [[api/renderer/passes/GpuCullingPass|GpuCullingPass]]::recordDraw() wywołuje `vkCmdDrawIndexedIndirectCount`, przekazując bezpośrednio `IndirectDrawsOut` i `DrawCountBuffer`.
 
 > [!TIP]
-> **Ścieżka awaryjna CPU (Fallback):** Jeśli GPU nie wspiera `drawIndirectCount` lub compute pipeline jest w trakcie asynchronicznej kompilacji w [[rhi/04_Asynchroniczna_Kompilacja_Potokow|AsyncPipelineManager]], [[api/GpuCullingPass|GpuCullingPass]] automatycznie wykonuje test po stronie CPU z użyciem `frustum.intersectsAABB(minAABB, maxAABB)` (`std::ranges::all_of`) oraz `isWithinMaxDistanceAABB()`, a następnie rysuje widoczne chunki przez `drawIndexedIndirect`.
+> **Ścieżka awaryjna CPU (Fallback):** Jeśli GPU nie wspiera `drawIndirectCount` lub compute pipeline jest w trakcie asynchronicznej kompilacji w [[rhi/04_Asynchroniczna_Kompilacja_Potokow|AsyncPipelineManager]], [[api/renderer/passes/GpuCullingPass|GpuCullingPass]] automatycznie wykonuje test po stronie CPU z użyciem `frustum.intersectsAABB(minAABB, maxAABB)` (`std::ranges::all_of`) oraz `isWithinMaxDistanceAABB()`, a następnie rysuje widoczne chunki przez `drawIndexedIndirect`.
 
 ---
 
 ## 🔗 Powiązane Dokumenty
 
-* [[api/Frustum|Frustum]] — karta API klasy płaszczyzn i testu AABB.
-* [[api/GpuCullingPass|GpuCullingPass]] — karta API passa GPU Culling i buforów indirect.
-* [[renderer/Shaders|Shadery]] — zestawienie wszystkich shaderów, w tym `culling.comp`.
+* [[api/core/Frustum|Frustum]] — karta API klasy płaszczyzn i testu AABB.
+* [[api/renderer/passes/GpuCullingPass|GpuCullingPass]] — karta API passa GPU Culling i buforów indirect.
+* [[api/renderer/Shaders|Shadery]] — zestawienie wszystkich shaderów, w tym `culling.comp`.
 * [[rhi/03_RenderGraph_i_Aliasing|RenderGraph i Aliasing]] — harmonogramowanie passów `ClearDrawCount` i `GPUFrustumCulling`.
-* [[05_Optymalizacje_i_Wydajnosc|Optymalizacje i Wydajność]] — szerszy kontekst wydajnościowy.
+* [[architecture/Optymalizacje_i_Wydajnosc|Optymalizacje i Wydajność]] — szerszy kontekst wydajnościowy.

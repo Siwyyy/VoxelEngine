@@ -1,6 +1,6 @@
 # Backend Vulkan 1.3: Swapchain i WSI (`VulkanSwapchain`)
 
-**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
 Klasa `voxl::rhi::VulkanSwapchain` hermetyzuje integrację z systemem okienkowym (**WSI** — *Window System Integration*) przez GLFW i rozszerzenie `VK_KHR_swapchain`. Zarządza powierzchnią `VkSurfaceKHR`, kolejką obrazów prezentacji, ich widokami `VkImageView`, rejestracją backbufferów jako zewnętrznych uchwytów RHI `TextureHandle`, obsługą stanu okluzji/minimalizacji oraz binarnymi semaforami synchronizacji WSI.
 
@@ -58,7 +58,7 @@ stateDiagram-v2
 ```
 
 ### Przebudowa z `oldSwapchain` (`resize(width, height)`)
-1. Gdy `width == 0u || height == 0u`, metoda ustawia `m_isOccluded = true` i zwraca sukces bez niszczenia powierzchni — pętla główna silnika pauzuje renderowanie (w [[api/VoxelEngine|VoxelEngine]] pauzując klatki i resetując zegar [[api/Time|Time]] po powrocie).
+1. Gdy `width == 0u || height == 0u`, metoda ustawia `m_isOccluded = true` i zwraca sukces bez niszczenia powierzchni — pętla główna silnika pauzuje renderowanie (w [[api/core/VoxelEngine|VoxelEngine]] pauzując klatki i resetując zegar [[api/core/Time|Time]] po powrocie).
 2. Dla niezerowych wymiarów:
    - wywołuje `vkDeviceWaitIdle(m_device)`,
    - zachowuje dotychczasowy uchwyt `oldSwapchain = m_swapchain` i niszczy stare `VkImageView` + wyrejestrowuje `TextureHandle`,
@@ -68,7 +68,7 @@ stateDiagram-v2
    - zeruje `m_isOccluded = false`.
 
 > [!NOTE] Konfiguracja okna GLFW
-> Mechanizm `VulkanSwapchain::resize()` oraz `Renderer::onResize()` są w pełni zaimplementowane po stronie RHI i Renderera. W bieżącej wersji [[api/Window|Window]] flaga `GLFW_RESIZABLE` jest ustawiona na `GLFW_FALSE`, więc `resize()` aktywuje się przede wszystkim przy zmianach stanu okna/ekranu i minimalizacji (odblokowanie interaktywnego resize jest opisane w [[06_Roadmap|Roadmapie]]).
+> Mechanizm `VulkanSwapchain::resize()` oraz `Renderer::onResize()` są w pełni zaimplementowane po stronie RHI i Renderera. W bieżącej wersji [[api/core/Window|Window]] flaga `GLFW_RESIZABLE` jest ustawiona na `GLFW_FALSE`, więc `resize()` aktywuje się przede wszystkim przy zmianach stanu okna/ekranu i minimalizacji (odblokowanie interaktywnego resize jest opisane w [[planning/Roadmap|Roadmapie]]).
 
 ### Mapowanie wyników `vkAcquireNextImageKHR` i `vkQueuePresentKHR`
 
@@ -103,5 +103,5 @@ Specyfikacja WSI Vulkana wymaga **binarnych** semaforów dla `vkAcquireNextImage
 
 - [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Backend Vulkan: Inicjalizacja i Urządzenie]]
 - [[rhi/vulkan/03_Synchronizacja_i_Transfery|Backend Vulkan: Synchronizacja i Transfery]]
-- [[api/Window|API: Window]]
-- [[api/Renderer|API: Renderer]]
+- [[api/core/Window|API: Window]]
+- [[api/renderer/Renderer|API: Renderer]]

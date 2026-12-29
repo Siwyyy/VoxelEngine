@@ -1,8 +1,8 @@
 # RenderGraph i Aliasing Pamięci Tymczasowej
 
-**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
-`voxl::rhi::RenderGraph` to deklaratywny kompilator klatki renderowania zbudowany nad [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|VulkanDevice]], [[rhi/02_Pamiec_i_MemoryHeap|MemoryHeap]] i barierami **Vulkan 1.3 Synchronization2** (`vkCmdPipelineBarrier2`). Zamiast ręcznego wpisywania barier obrazów i buforów między passami, [[api/Renderer|Renderer]] oraz poszczególne passy deklarują wyłącznie zasoby i sposób ich użycia (odczyt/zapis, etap potoku, maska dostępu, layout), a `RenderGraph` automatycznie porządkuje passy, wycina nieużywaną pracę, aliasuje pamięć zasobów tymczasowych i generuje zgrupowane bariery.
+`voxl::rhi::RenderGraph` to deklaratywny kompilator klatki renderowania zbudowany nad [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|VulkanDevice]], [[rhi/02_Pamiec_i_MemoryHeap|MemoryHeap]] i barierami **Vulkan 1.3 Synchronization2** (`vkCmdPipelineBarrier2`). Zamiast ręcznego wpisywania barier obrazów i buforów między passami, [[api/renderer/Renderer|Renderer]] oraz poszczególne passy deklarują wyłącznie zasoby i sposób ich użycia (odczyt/zapis, etap potoku, maska dostępu, layout), a `RenderGraph` automatycznie porządkuje passy, wycina nieużywaną pracę, aliasuje pamięć zasobów tymczasowych i generuje zgrupowane bariery.
 
 **Pliki źródłowe:**
 - [RenderGraph.h](../../src/renderer/RHI/RenderGraph.h)
@@ -23,11 +23,11 @@
 
 ### Zasoby zewnętrzne (*External*) vs tymczasowe (*Transient*)
 
-1. **Zasoby zewnętrzne** — istnieją poza grafem (np. backbuffer swapchaina, bufor głębokości, bufory pośrednie [[api/GpuCullingPass|GpuCullingPass]], tekstura GI z [[api/VoxelGIPass|VoxelGIPass]]):
+1. **Zasoby zewnętrzne** — istnieją poza grafem (np. backbuffer swapchaina, bufor głębokości, bufory pośrednie [[api/renderer/passes/GpuCullingPass|GpuCullingPass]], tekstura GI z [[api/renderer/passes/VoxelGIPass|VoxelGIPass]]):
    - `importTexture(...)` (przeciążenia dla `TextureHandle` oraz surowego `VkImage` + `VkImageView`),
    - `importBuffer(...)` (przeciążenia dla `BufferHandle` oraz surowego `VkBuffer`),
    - przyjmują `initialState` oraz opcjonalny `std::optional<ResourceState> finalState` (np. przejście backbuffera do `VK_IMAGE_LAYOUT_PRESENT_SRC_KHR` po zakończeniu ostatniego passa).
-2. **Zasoby tymczasowe** — żyją wyłącznie przez czas jednej klatki (np. `SceneHDRColor` w formacie `R16G16B16A16_SFLOAT` w [[api/Renderer|Rendererze]]):
+2. **Zasoby tymczasowe** — żyją wyłącznie przez czas jednej klatki (np. `SceneHDRColor` w formacie `R16G16B16A16_SFLOAT` w [[api/renderer/Renderer|Rendererze]]):
    - `createTransientTexture(name, TextureDesc)` — stan początkowy `STAGE_2_NONE`, `ACCESS_2_NONE`, `VK_IMAGE_LAYOUT_UNDEFINED`,
    - `createTransientBuffer(name, BufferDesc)` — stan początkowy `STAGE_2_NONE`, `ACCESS_2_NONE`.
 
@@ -116,10 +116,10 @@ Podczas `RenderGraph::execute(VulkanCommandList& cmdList)` (lub przeciążenia n
 
 Stała `RenderGraph::MAX_FRAMES_IN_FLIGHT` jest sprawdzana przez `static_assert` względem `VulkanDevice::MAX_FRAMES_IN_FLIGHT` (`2u`).
 - `reset(uint32_t frameIndex)` przełącza `m_currentFrameSlot = frameIndex % MAX_FRAMES_IN_FLIGHT` i wywołuje `destroyTransientResourcesForSlot(m_currentFrameSlot)` (niszczy uchwyty zasobów z tego slotu, gdy GPU już zakończyło poprzednią klatkę o tym samym indeksie, ale **zachowuje** zaalokowane sterty `MemoryHeap` w `m_frameHeapPools` do bezalokacyjnego ponownego użycia).
-- `releaseTransientHeaps()` zwalnia wszystkie zasoby tymczasowe oraz wszystkie sterty ze wszystkich slotów (wywoływane np. przy zamykaniu [[api/Renderer|Renderera]] lub zmianie rozmiaru okna).
+- `releaseTransientHeaps()` zwalnia wszystkie zasoby tymczasowe oraz wszystkie sterty ze wszystkich slotów (wywoływane np. przy zamykaniu [[api/renderer/Renderer|Renderera]] lub zmianie rozmiaru okna).
 
 > [!NOTE] Uwaga o znacznikach profilowania
-> Obecna implementacja `RenderGraph::execute()` nie otacza jeszcze automatycznie wywołań `pass.executeCallback` etykietami `vkCmdBeginDebugUtilsLabelEXT` / `vkCmdEndDebugUtilsLabelEXT` — to planowane usprawnienie opisane w [[06_Roadmap|Roadmapie]].
+> Obecna implementacja `RenderGraph::execute()` nie otacza jeszcze automatycznie wywołań `pass.executeCallback` etykietami `vkCmdBeginDebugUtilsLabelEXT` / `vkCmdEndDebugUtilsLabelEXT` — to planowane usprawnienie opisane w [[planning/Roadmap|Roadmapie]].
 
 ---
 
@@ -127,5 +127,5 @@ Stała `RenderGraph::MAX_FRAMES_IN_FLIGHT` jest sprawdzana przez `static_assert`
 
 - [[rhi/02_Pamiec_i_MemoryHeap|Pamięć GPU i MemoryHeap]]
 - [[rhi/vulkan/03_Synchronizacja_i_Transfery|Backend Vulkan: Synchronizacja i Transfery]]
-- [[02_Renderowanie_i_RHI|Renderowanie i RHI (przepływ passów w klatce)]]
-- [[api/Renderer|API: Renderer]]
+- [[architecture/Renderowanie_i_RHI|Renderowanie i RHI (przepływ passów w klatce)]]
+- [[api/renderer/Renderer|API: Renderer]]

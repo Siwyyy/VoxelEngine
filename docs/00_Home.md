@@ -9,13 +9,13 @@ Dokumentacja odzwierciedla aktualną architekturę kodu źródłowego ([src/](..
 ## 🗺️ Mapa Zawartości (Map of Content)
 
 ### 🎮 1. Architektura Ogólna i Cykl Życia
-* **[[01_Architektura_Ogolna]]** — Pętla silnika, klasy bazowe, cykl życia okna, inicjalizacja logów (`Log::init`), obsługa minimalizacji/okluzji, 4 panele ImGui oraz dwuetapowy potok ładowania chunków.
-* Karty API: [[api/VoxelEngine|VoxelEngine]] · [[api/Window|Window]] · [[api/Camera|Camera]] · [[api/Frustum|Frustum]] · [[api/Time|Time]] · [[api/ThreadPool|ThreadPool]] · [[api/FileSystem|FileSystem]]
+* **[[architecture/Architektura_Ogolna]]** — Pętla silnika, klasy bazowe, cykl życia okna, inicjalizacja logów (`Log::init`), obsługa minimalizacji/okluzji, 4 panele ImGui oraz dwuetapowy potok ładowania chunków.
+* Karty API: [[api/core/VoxelEngine|VoxelEngine]] · [[api/core/Window|Window]] · [[api/core/Camera|Camera]] · [[api/core/Frustum|Frustum]] · [[api/core/Time|Time]] · [[api/utils/ThreadPool|ThreadPool]] · [[api/utils/FileSystem|FileSystem]]
 
 ### ⚡ 2. Renderowanie, Passy i Shadery
-* **[[02_Renderowanie_i_RHI]]** — Główny przegląd potoku graficznego HDR (`VoxelGI_RayTracing` → `GPUFrustumCulling` → `SceneHDRPass` [niebo + woksele] → `HDRPostProcessAndImGui`), zarządzania `MegaBuffer` i synchronizacji Timeline Semaphores.
-* **[[renderer/Shaders|Shadery i Format Wierzchołka]]** — Kompletne zestawienie wszystkich 10 aktywnych shaderów GLSL (`glslc --target-env=vulkan1.3`), układu 24-bajtowego `Vertex` oraz uwaga o historycznym `voxel_gi.rint`.
-* Karty API: [[api/Renderer|Renderer]] · [[api/MegaBuffer|MegaBuffer]] · [[api/GpuCullingPass|GpuCullingPass]] · [[api/VoxelGIPass|VoxelGIPass]] · [[api/PostProcessPass|PostProcessPass]] · [[api/RenderSettings|RenderSettings]] · [[api/ImGuiLayer|ImGuiLayer]]
+* **[[architecture/Renderowanie_i_RHI]]** — Główny przegląd potoku graficznego HDR (`VoxelGI_RayTracing` → `GPUFrustumCulling` → `SceneHDRPass` [niebo + woksele] → `HDRPostProcessAndImGui`), zarządzania `MegaBuffer` i synchronizacji Timeline Semaphores.
+* **[[api/renderer/Shaders|Shadery i Format Wierzchołka]]** — Kompletne zestawienie wszystkich 10 aktywnych shaderów GLSL (`glslc --target-env=vulkan1.3`), układu 24-bajtowego `Vertex` oraz uwaga o historycznym `voxel_gi.rint`.
+* Karty API: [[api/renderer/Renderer|Renderer]] · [[api/renderer/MegaBuffer|MegaBuffer]] · [[api/renderer/passes/GpuCullingPass|GpuCullingPass]] · [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] · [[api/renderer/passes/PostProcessPass|PostProcessPass]] · [[api/renderer/RenderSettings|RenderSettings]] · [[api/renderer/ImGuiLayer|ImGuiLayer]]
 
 ### 🧩 3. Warstwa RHI i Backend Vulkan 1.3
 * **Rdzeń RHI (`voxl::rhi`):**
@@ -31,24 +31,25 @@ Dokumentacja odzwierciedla aktualną architekturę kodu źródłowego ([src/](..
   * **[[rhi/vulkan/05_Ray_Tracing_i_SBT|05. Ray Tracing i SBT]]** — `VulkanAccelerationStructureBuilder` (Triangle BLAS / TLAS) i `ShaderBindingTable`.
 
 ### 🌍 4. System Świata, Chunki i Algorytmy
-* **[[03_System_Swiata_i_Chunki]]** — Reprezentacja chunków `32×32×32` (`std::array` + `std::mdspan`), podział `World` / `ChunkManager`, dwuetapowe streamowanie priorytetowe, limit RAM i 3-klatkowe GC.
+* **[[architecture/System_Swiata_i_Chunki]]** — Reprezentacja chunków `32×32×32` (`std::array` + `std::mdspan`), podział `World` / `ChunkManager`, dwuetapowe streamowanie priorytetowe, limit RAM i 3-klatkowe GC.
+* **[[architecture/Wzorce_Chunk_Streaming|Wzorce Architektoniczne Chunk Streamingu]]** — Przegląd 5 wzorców z produkcyjnych silników wokselowych (Dirty/Active Queues, Uniform Storage, Push-based Completed Queue, Ring Buffer/Window Diff, Persistent GPU Scene Buffer) wraz ze statusem wdrożenia w `VoxelEngine`.
 * **Algorytmy:**
   * [[algorithms/Greedy_Meshing|Greedy Meshing]] — Scalanie ścian i międzychunkowy Face Culling.
   * [[algorithms/Frustum_Culling|Frustum Culling (GPU)]] — Ekstrakcja 6 płaszczyzn i kompakcja AABB w `culling.comp`.
   * [[algorithms/Kompresja_RLE|Kompresja RLE]] — Binarny zapis i odczyt chunków (`chunk_x_y_z.bin`).
   * [[algorithms/Raycasting_DDA|Raycasting DDA]] — Przechodzenie siatki 3D w `VoxelRaycaster` (zasięg 60 wokseli / 200 kroków).
-* Karty API: [[api/World|World]] · [[api/ChunkManager|ChunkManager]] · [[api/Chunk|Chunk]] · [[api/VoxelRaycaster|VoxelRaycaster]] · [[api/WorldTypes|WorldTypes]]
+* Karty API: [[api/world/World|World]] · [[api/world/ChunkManager|ChunkManager]] · [[api/world/Chunk|Chunk]] · [[api/world/VoxelRaycaster|VoxelRaycaster]] · [[api/world/WorldTypes|WorldTypes]]
 
 ### ⌨️ 5. System Wejścia i Interakcja
-* **[[04_System_Wejscia]]** — `InputCodes` (`KeyCode` / `MouseCode`), `InputAction`, `GLFWInput` (`std::to_underlying`), mapowanie w `ActionManager` i interakcja z terenem (cooldown 50 ms).
-* Karta API: [[api/Input|Input i ActionManager]]
+* **[[architecture/System_Wejscia]]** — `InputCodes` (`KeyCode` / `MouseCode`), `InputAction`, `GLFWInput` (`std::to_underlying`), mapowanie w `ActionManager` i interakcja z terenem (cooldown 50 ms).
+* Karta API: [[api/input/Input|Input i ActionManager]]
 
 ### 📈 6. Optymalizacje i Wydajność
-* **[[05_Optymalizacje_i_Wydajnosc]]** — GPU-Driven Culling, aliasing w `RenderGraph`, `MegaBuffer`, `AsyncPipelineManager`, zero-copy Triangle BLAS (budżet 32/klatkę), 24-bajtowy `Vertex`, Early-Z front-to-back oraz 4 panele profilowania w ImGui.
+* **[[architecture/Optymalizacje_i_Wydajnosc]]** — GPU-Driven Culling, aliasing w `RenderGraph`, `MegaBuffer`, `AsyncPipelineManager`, zero-copy Triangle BLAS (budżet 32/klatkę), 24-bajtowy `Vertex`, Early-Z front-to-back oraz 4 panele profilowania w ImGui.
 
 ### 📋 7. Dalszy Rozwój i Koncepcje
-* **[[06_Roadmap]]** — Zweryfikowana lista prac (odhaczony cykl dnia/nocy, C++23 i rdzeń RHI; sekcja domknięcia RHI/Renderera, Hi-Z, fizyka gracza, oświetlenie dynamiczne, struktury i płyny).
-* **[[07_Koncepcja_Silnika_Hybrydowego]]** — Zaadaptowana pod `Renderer`/`RenderGraph`/`ChunkManager` koncepcja integracji modeli `.vox`/`.gltf` (`AssetManager`), systemu SoA/ECS encji, fizyki (`PhysicsSystem`) i sypkich cząsteczek (`VoxelParticleSystem`) z GPU Instancingiem i Ray Tracingiem.
+* **[[planning/Roadmap]]** — Zweryfikowana lista prac (odhaczony cykl dnia/nocy, C++23 i rdzeń RHI; sekcja domknięcia RHI/Renderera, Hi-Z, fizyka gracza, oświetlenie dynamiczne, struktury i płyny).
+* **[[planning/Koncepcja_Silnika_Hybrydowego]]** — Zaadaptowana pod `Renderer`/`RenderGraph`/`ChunkManager` koncepcja integracji modeli `.vox`/`.gltf` (`AssetManager`), systemu SoA/ECS encji, fizyki (`PhysicsSystem`) i sypkich cząsteczek (`VoxelParticleSystem`) z GPU Instancingiem i Ray Tracingiem.
 
 ---
 
@@ -63,5 +64,26 @@ Dokumentacja odzwierciedla aktualną architekturę kodu źródłowego ([src/](..
 
 ---
 
+## 🗂️ Struktura Katalogów
+
+```text
+docs/
+├── 00_Home.md              # Punkt wejścia i mapa treści (MOC)
+├── architecture/           # Przeglądy architektury i optymalizacji (6)
+├── planning/               # Roadmapa i koncepcje rozwoju (2)
+├── algorithms/             # Szczegółowe opisy algorytmów (4)
+├── rhi/                    # Rdzeń warstwy abstrakcji voxl::rhi (4)
+│   └── vulkan/             # Backend Vulkan 1.3 (5)
+└── api/                    # Karty API i specyfikacja shaderów (21)
+    ├── core/               # Rdzeń silnika, okno, kamera, frustum, czas (5)
+    ├── input/              # System wejścia i mapowanie akcji (1)
+    ├── world/              # Świat, chunki, raycaster, typy (5)
+    ├── renderer/           # Renderer, MegaBuffer, ImGui, shadery (5)
+    │   └── passes/         # Passy RenderGraph (3)
+    └── utils/              # Narzędzia pomocnicze: ThreadPool, FileSystem (2)
+```
+
+---
+
 > [!TIP]
-> **Wskazówka Obsidian:** Otwórz widok grafu (`Ctrl + G`), aby zobaczyć pełną sieć 42 powiązanych notatek dokumentacji — wszystkie moduły (`api/`, `algorithms/`, `renderer/`, `rhi/`, `rhi/vulkan/`) są bezpośrednio osiągalne z tej mapy treści.
+> **Wskazówka Obsidian:** Otwórz widok grafu (`Ctrl + G`), aby zobaczyć pełną sieć 43 powiązanych notatek dokumentacji — wszystkie katalogi (`architecture/`, `planning/`, `algorithms/`, `rhi/`, `rhi/vulkan/`, `api/core/`, `api/input/`, `api/world/`, `api/renderer/`, `api/renderer/passes/`, `api/utils/`) są bezpośrednio osiągalne z tej mapy treści.

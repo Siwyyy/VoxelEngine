@@ -1,6 +1,6 @@
 # Backend Vulkan 1.3: Listy Komend i Global Bindless (`VulkanCommandList`, `VulkanBindless`)
 
-**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[02_Renderowanie_i_RHI|Renderowanie i RHI]]
+**Powrót do:** [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Inicjalizacja i Urządzenie]] | [[architecture/Renderowanie_i_RHI|Renderowanie i RHI]]
 
 Ten dokument opisuje dwie kluczowe części wykonawcze backendu Vulkana: zunifikowaną klasę nagrywania komend `voxl::rhi::VulkanCommandList` (obsługującą jednocześnie transfer, obliczenia, rasteryzację Dynamic Rendering oraz Ray Tracing) oraz globalny rejestr deskryptorów `voxl::rhi::VulkanBindless` oparty na Vulkan 1.2 Descriptor Indexing.
 
@@ -23,7 +23,7 @@ Listy komend są wielokrotnie wykorzystywane między klatkami przez `VulkanDevic
 | **`ICommandList`** | `begin()`, `end()` | `vkBeginCommandBuffer` z flagą `VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT` / `vkEndCommandBuffer`. |
 | **`ICommandList`** | `queueOwnershipTransfer(resource, src, dst)` | Sprawdza rodziny kolejek; jeśli są różne, używa `std::visit` na `ResourceVariant` (`BufferHandle`/`TextureHandle`) i wywołuje `VulkanQueueTransfer::record*Release` (gdy `m_queueType == src`) lub `record*Acquire` (dla obrazów w layoucie `GENERAL`). |
 | **`ICommandList`** | `insertBreadcrumb(markerName)` | Dynamicznie pobiera `vkCmdInsertDebugUtilsLabelEXT` z instancji i wstawia kolorową etykietę debugowania (`{0.2, 0.7, 1.0, 1.0}`). |
-| **`ITransferCommandList`** | `copyBuffer()`, `fillBuffer()` | `vkCmdCopyBuffer()`, `vkCmdFillBuffer()` (używane m.in. w `ClearDrawCount` w [[api/GpuCullingPass|GpuCullingPass]]). Brak jeszcze `copyBufferToTexture()`. |
+| **`ITransferCommandList`** | `copyBuffer()`, `fillBuffer()` | `vkCmdCopyBuffer()`, `vkCmdFillBuffer()` (używane m.in. w `ClearDrawCount` w [[api/renderer/passes/GpuCullingPass|GpuCullingPass]]). Brak jeszcze `copyBufferToTexture()`. |
 | **`IComputeCommandList`** | `bindGlobalDescriptorHeap(...)` | **Przeciążenie 3-argumentowe** (`bindPoint, layout, setIndex`) pobiera `m_device->getBindlessHeap()->getDescriptorSet()` i wywołuje `vkCmdBindDescriptorSets()`. **Przeciążenie bezargumentowe** `bindGlobalDescriptorHeap()` jest pustym stubem (Vulkan wymaga `bindPoint`, `layout` i `setIndex`). |
 | **`IComputeCommandList`** | `pushConstants()`, `dispatchCompute()`, `dispatchComputeIndirect()` | `vkCmdPushConstants()`, `vkCmdDispatch()`, `vkCmdDispatchIndirect()`. |
 | **`IGraphicsCommandList`** | `beginRendering()`, `endRendering()`, `setViewport()`, `setScissor()` | Dynamic Rendering (`vkCmdBeginRendering` / `vkCmdEndRendering`) bez obiektów `VkRenderPass` i `VkFramebuffer`. |
@@ -73,10 +73,10 @@ flowchart LR
 > [!IMPORTANT] Faktyczny stan integracji `VulkanBindless` w silniku
 > Warto wyraźnie rozróżnić dwie warstwy w aktualnym kodzie:
 > 1. **Gotowe i aktywne po stronie CPU / RHI:** `Renderer::init()` inicjalizuje globalny heap (`m_device->initGlobalBindlessHeap()`), a zasoby są do niego rejestrowane i poprawnie wyrejestrowywane przy zamykaniu:
->    - bufory wierzchołków i indeksów [[api/MegaBuffer|MegaBuffera]] w `Renderer.cpp` (binding 0),
->    - bufory `CullData` i `IndirectOut` (per klatka w locie) w [[api/GpuCullingPass|GpuCullingPass]] (binding 0),
->    - tekstura wyjściowa GI z samplerem (per klatka w locie) w [[api/VoxelGIPass|VoxelGIPass]] (binding 1).
-> 2. **Jeszcze niepodpięte po stronie potoków i shaderów:** Żaden `VkPipelineLayout` w [[api/Renderer|Rendererze]] ani w passach nie dołącza jeszcze `VulkanBindless::getDescriptorSetLayout()` (np. jako `set = 1`), żaden pass nie wywołuje `bindGlobalDescriptorHeap(bindPoint, layout, setIndex)`, a żaden z [[renderer/Shaders|shaderów GLSL]] nie korzysta jeszcze z `GL_EXT_nonuniform_qualifier` (`nonuniformEXT`). Aktualne shadery odwołują się do klasycznych, dedykowanych `VkDescriptorSet` per pass. Dokończenie tej integracji jest opisane w [[06_Roadmap|Roadmapie]].
+>    - bufory wierzchołków i indeksów [[api/renderer/MegaBuffer|MegaBuffera]] w `Renderer.cpp` (binding 0),
+>    - bufory `CullData` i `IndirectOut` (per klatka w locie) w [[api/renderer/passes/GpuCullingPass|GpuCullingPass]] (binding 0),
+>    - tekstura wyjściowa GI z samplerem (per klatka w locie) w [[api/renderer/passes/VoxelGIPass|VoxelGIPass]] (binding 1).
+> 2. **Jeszcze niepodpięte po stronie potoków i shaderów:** Żaden `VkPipelineLayout` w [[api/renderer/Renderer|Rendererze]] ani w passach nie dołącza jeszcze `VulkanBindless::getDescriptorSetLayout()` (np. jako `set = 1`), żaden pass nie wywołuje `bindGlobalDescriptorHeap(bindPoint, layout, setIndex)`, a żaden z [[api/renderer/Shaders|shaderów GLSL]] nie korzysta jeszcze z `GL_EXT_nonuniform_qualifier` (`nonuniformEXT`). Aktualne shadery odwołują się do klasycznych, dedykowanych `VkDescriptorSet` per pass. Dokończenie tej integracji jest opisane w [[planning/Roadmap|Roadmapie]].
 
 ---
 
@@ -85,5 +85,5 @@ flowchart LR
 - [[rhi/01_Architektura_RHI_i_Typy_Bazowe|Architektura RHI i Typy Bazowe]]
 - [[rhi/vulkan/01_Inicjalizacja_i_Urzadzenie|Backend Vulkan: Inicjalizacja i Urządzenie]]
 - [[rhi/vulkan/03_Synchronizacja_i_Transfery|Backend Vulkan: Synchronizacja i Transfery]]
-- [[renderer/Shaders|Shadery i Układy Deskryptorów]]
-- [[06_Roadmap|Roadmap Rozwoju]]
+- [[api/renderer/Shaders|Shadery i Układy Deskryptorów]]
+- [[planning/Roadmap|Roadmap Rozwoju]]
